@@ -5,10 +5,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -102,7 +105,11 @@ class CustomerControllerTest {
         mockMvc.perform(get("/api/v1/customers/me")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/customers/me").with(alice).contentType(MediaType.APPLICATION_JSON)
                 .content(body(uniqueEmail()))).andExpect(status().isCreated());
-        mockMvc.perform(get("/api/v1/customers/me").with(alice)).andExpect(status().isOk());
+        var profile = mockMvc.perform(get("/api/v1/customers/me").with(alice))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+        Files.write(Path.of("target/customer-contract-response.json"), profile.getContentAsByteArray());
         mockMvc.perform(get("/api/v1/customers/me").with(bob)).andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/customers").with(alice)).andExpect(status().isForbidden());
         mockMvc.perform(get("/internal/v1/customers/me").with(alice)).andExpect(status().isForbidden());

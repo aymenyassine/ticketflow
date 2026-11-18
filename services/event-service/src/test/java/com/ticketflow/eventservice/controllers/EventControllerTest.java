@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
@@ -46,8 +48,11 @@ class EventControllerTest {
         mvc.perform(get("/api/v1/events/" + id))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.price").value(100))
                 .andExpect(jsonPath("$.capacity").value(10));
-        mvc.perform(get("/api/v1/events").param("venue", "rabat"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id=='" + id + "')]").exists());
+        var catalogue = mvc.perform(get("/api/v1/events").param("venue", "rabat"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id=='" + id + "')]").exists())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse();
+        Files.write(Path.of("target/event-contract-response.json"), catalogue.getContentAsByteArray());
         mvc.perform(post("/api/v1/admin/events/" + id + "/close").with(organizer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSED"));
         mvc.perform(get("/api/v1/events/" + id)).andExpect(status().isNotFound());

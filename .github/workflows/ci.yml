@@ -17,3 +17,11 @@ jobs:
           cache: maven
       - name: Build and test
         run: ./mvnw -B -ntp verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare controller responses with OpenAPI
+        working-directory: tests/contracts
+        run: |
+          npm install --no-audit --no-fund
+          node --test controller-responses.test.cjs

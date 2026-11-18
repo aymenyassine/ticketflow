@@ -10,10 +10,13 @@ x-inventaire:
   statut: "CIBLE - à ratifier"
   fournisseur: "Event (event.yaml)"
   reservation: "POST /internal/v1/events/{eventId}/holds"
+  confirmation: "POST /internal/v1/events/{eventId}/holds/{holdId}/commit"
   compensation: "DELETE /internal/v1/events/{eventId}/holds/{holdId}"
   description: >
     Booking conserve la clé d’idempotence lors d’une reprise de la demande.
     Si sa sauvegarde échoue, il libère le hold retourné par Event.
+    Après un paiement réussi, Booking confirme le hold avec bookingId, paymentId et
+    une clé propre au commit. Il réutilise cette clé si la réponse se perd.
 security:
   - bearerAuth: []
 paths:

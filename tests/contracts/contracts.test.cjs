@@ -10,7 +10,7 @@ const addFormats = require('ajv-formats');
 const root = path.resolve(__dirname, '../../contracts');
 const read = file => readFileSync(path.join(root, file), 'utf8');
 const json = file => JSON.parse(read(file));
-const types = ['BookingConfirmed', 'PaymentSucceeded', 'TicketIssued', 'EventPublished', 'EventClosed'];
+const types = ['BookingConfirmed', 'PaymentSucceeded', 'PaymentFailed', 'TicketIssued', 'EventPublished', 'EventClosed'];
 const schemaURL = 'https://spec.openapis.org/oas/3.0/schema/2024-10-18';
 
 function checkReferences(value, document) {
@@ -64,7 +64,7 @@ test('OpenAPI 3.0.3 : cinq documents, opérations et références', async () => 
   }
 });
 
-test('JSON Schema 2020-12 : enveloppe, cinq messages et ruptures de compatibilité', () => {
+test('JSON Schema 2020-12 : enveloppe, messages et ruptures de compatibilité', () => {
   const ajv = new Ajv2020({ allErrors: true });
   addFormats(ajv);
   const base = 'https://ticketflow.example/contracts/events/';
@@ -76,12 +76,22 @@ test('JSON Schema 2020-12 : enveloppe, cinq messages et ruptures de compatibilit
     ajv.addSchema(schema, base + file);
   }
   const sample = json('examples/BookingConfirmed.example.json');
+  const failed = json('examples/PaymentFailed.example.json');
+  const validateFailed = ajv.getSchema(base + 'PaymentFailed.schema.json');
+  assert.ok(validateFailed(failed), ajv.errorsText(validateFailed.errors));
+  assert.equal(failed.aggregateId, failed.payload.paymentId);
+  for (const field of ['bookingId', 'paymentId']) {
+    const incomplete = structuredClone(failed);
+    delete incomplete.payload[field];
+    assert.equal(validateFailed(incomplete), false, 'PaymentFailed accepte un message sans ' + field);
+  }
   const { bookingId, customerId, eventId } = sample.payload;
   const paymentId = '00000000-0000-4000-8000-000000000005';
   const ticketId = '00000000-0000-4000-8000-000000000006';
   const fixtures = {
     BookingConfirmed: [bookingId, sample.payload],
     PaymentSucceeded: [paymentId, { paymentId, bookingId }],
+    PaymentFailed: [failed.aggregateId, failed.payload],
     TicketIssued: [ticketId, { ticketId, bookingId, customerId, eventId }],
     EventPublished: [eventId, { eventId }],
     EventClosed: [eventId, { eventId }]

@@ -2,6 +2,9 @@
 target/
 !.mvn/wrapper/maven-wrapper.jar
 
+# Node.js
+node_modules/
+
 # Separate Git repository used by Config Server
 /config-repo/
 

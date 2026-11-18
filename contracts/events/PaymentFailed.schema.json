@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PaymentFailed v1",
+  "description": "CIBLE - à ratifier. Payment signale l’échec définitif d’une tentative. Booking retrouve la réservation pour libérer les places retenues.",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": { "const": "PaymentFailed" },
+        "payload": {
+          "type": "object",
+          "required": ["paymentId", "bookingId"],
+          "properties": {
+            "paymentId": { "type": "string", "format": "uuid" },
+            "bookingId": { "type": "string", "format": "uuid" }
+          }
+        }
+      }
+    }
+  ]
+}

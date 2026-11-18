@@ -77,7 +77,7 @@ paths:
     delete:
       x-statut: "CIBLE - à ratifier"
       summary: "Libérer les places retenues"
-      description: "Compensation appelée par Booking si la sauvegarde échoue. Une libération répétée du même hold déjà libéré réussit également."
+      description: "Compensation appelée par Booking si la sauvegarde échoue. Une libération répétée du même hold déjà libéré réussit également. Si le commit a déjà confirmé les places, la libération retourne 409 et les places restent confirmées."
       security:
         - bearerAuth: []
       parameters:
@@ -124,6 +124,75 @@ paths:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/events/{eventId}/holds/{holdId}/commit:
+    post:
+      operationId: commitInventoryHold
+      x-statut: "CIBLE - à ratifier"
+      summary: "Confirmer les places retenues après un paiement réussi"
+      description: >
+        Booking appelle Event après avoir constaté le succès du paiement de la réservation.
+        Event confirme atomiquement toutes les places du hold actif. Leur quantité et leur
+        catégorie proviennent du hold. Un commit et un release concurrents ne peuvent pas
+        réussir tous les deux. Toute répétition pour le même événement, hold, bookingId et
+        paymentId renvoie 204, même après l’échéance du hold initial ou sous une nouvelle clé.
+        Les places sont confirmées une seule fois, y compris lors d’appels concurrents.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: holdId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Clé de confirmation conservée par Booking à chaque reprise, y compris après un délai dépassé. Sa portée est le service appelant et l’opération commit.
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookingId, paymentId]
+              additionalProperties: false
+              properties:
+                bookingId: { type: string, format: uuid }
+                paymentId: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Places confirmées pour cette réservation et ce paiement, ou confirmation identique déjà enregistrée. Réponse sans corps.
+        '400':
+          description: Clé absente ou vide, UUID invalide ou corps non conforme.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401':
+          description: Jeton de service absent ou invalide.
+        '403':
+          description: Service authentifié non autorisé à confirmer les places.
+        '404':
+          description: Événement inconnu ou hold introuvable pour cet événement.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '409':
+          description: >
+            Hold expiré avant confirmation, déjà libéré ou confirmé pour une autre réservation
+            ou un autre paiement. Réutiliser une clé de commit pour une autre cible ou un
+            autre corps produit également un conflit. Le stock reste inchangé.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '500':
+          description: Erreur interne. Booking peut reprendre la même requête avec la même clé.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
   /api/v1/events:
     get:
       summary: "Lister les événements publiés"

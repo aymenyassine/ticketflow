@@ -52,6 +52,10 @@ Le format convenu pour un corps d’erreur est `ProblemDetail` (`application/pro
 
 Dans [l’exemple BookingConfirmed](examples/BookingConfirmed.example.json), `aggregateId` reprend `payload.bookingId` et `payload.eventId` désigne le spectacle réservé. Pour PaymentSucceeded, TicketIssued et EventPublished/EventClosed, l’agrégat correspond respectivement à `payload.paymentId`, `payload.ticketId` et `payload.eventId`. Le producteur garantit cette correspondance. La création actuelle d’une réservation renvoie `PENDING`. BookingConfirmed décrit une confirmation future.
 
+**Échec de paiement.** Payment propose de publier `PaymentFailed` lorsque la tentative passe à `FAILED`. Comme pour `PaymentSucceeded`, `aggregateId` reprend `payload.paymentId`. Booking utilise `payload.bookingId` pour retrouver le hold. Si l’échec concerne la tentative en cours et que les places sont encore retenues, Booking demande leur libération à Event. Une livraison en double ou l’échec tardif d’une tentative remplacée ne doit pas libérer les places d’une autre tentative. [Schéma](events/PaymentFailed.schema.json) · [Exemple complet](examples/PaymentFailed.example.json)
+
+**NotificationRequested — proposition à discuter en équipe.** Je propose de reporter cet événement après la version 1. Le parcours de paiement et de libération des places dispose déjà des informations nécessaires. Avant de définir le message de notification, l’équipe doit convenir du service qui le publie, du service qui l’envoie au destinataire et des données minimales à transmettre.
+
 ### Compatibilité et traitement des erreurs
 
 En version 1, un producteur peut ajouter un champ facultatif. Les consommateurs ignorent les champs inconnus. Renommer ou supprimer un champ obligatoire, en changer le sens ou le type, restreindre ses valeurs admises ou ajouter un champ obligatoire exige une nouvelle version. Garder la lecture de la version précédente pendant la migration. Adam vérifie la compatibilité avec les producteurs et consommateurs.
@@ -64,13 +68,23 @@ Booking demande un hold à Event avant de sauvegarder la réservation. Si la sau
 
 ### Rejouer les tests
 
-Avec Node.js 20 ou plus récent, exécuter depuis la racine du dépôt :
+Avec Java 21, Maven et Node.js 20 ou plus récent, exécuter depuis la racine du dépôt :
 
 ```sh
-npm --prefix tests/contracts install
-npm --prefix tests/contracts test
+cd tests/contracts
+npm install
+npm test
+cd ../..
 ```
+
+Maven appelle les contrôleurs avec MockMvc et enregistre leurs réponses JSON dans le
+dossier `target/` de chaque service. Le test Node lit le schéma de la réponse pour
+la route, la méthode et le statut concernés : création Booking (201), profil Customer
+(200) et liste Event (200). Le catalogue contient au moins un événement publié pour
+que le test valide aussi les éléments du tableau. Après un `mvn verify`, la commande
+`node --test tests/contracts/controller-responses.test.cjs` permet de revérifier
+les mêmes réponses, par exemple après un changement de nom de champ dans le YAML.
 
 Le test contrôle les cinq OpenAPI avec le schéma officiel de la série 3.0, les références et la proposition de recherche paginée. Le schéma officiel est téléchargé au lancement. Pour un test hors ligne, définir `OPENAPI_SCHEMA_FILE` avec le chemin d’une copie du schéma du 18 octobre 2024.
 
-Le test Kafka valide les six JSON Schema 2020-12, les cinq types de messages et l’exemple fourni. Pour chaque type, il exige notamment le rejet d’un message privé de `correlationId` et l’acceptation d’un champ facultatif supplémentaire.
+Le test Kafka valide l’enveloppe commune, les six types de messages et les deux exemples fournis. Il vérifie que l’exemple `PaymentFailed` passe et que retirer `bookingId` ou `paymentId` du payload le rend invalide. Pour chaque type, il exige aussi le rejet d’un message privé de `correlationId` et l’acceptation d’un champ facultatif supplémentaire.

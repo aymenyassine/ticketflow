@@ -1,8 +1,6 @@
 package com.example.booking_service.service;
 
-import com.example.booking_service.client.CustomerFeignClient;
 import com.example.booking_service.client.EventCatalogueFeignClient;
-import com.example.booking_service.client.dto.CustomerView;
 import com.example.booking_service.client.dto.EventView;
 import com.example.booking_service.dto.*;
 import com.example.booking_service.entities.*;
@@ -20,24 +18,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class BookingService {
     private final BookingRepo bookings;
     private final SeatInventoryRepo seats;
-    private final CustomerFeignClient customers;
     private final EventCatalogueFeignClient events;
 
     public BookingService(BookingRepo bookings, SeatInventoryRepo seats,
-            CustomerFeignClient customers, EventCatalogueFeignClient events) {
+            EventCatalogueFeignClient events) {
         this.bookings = bookings;
         this.seats = seats;
-        this.customers = customers;
         this.events = events;
     }
 
-    public BookingResponse create(BookingRequest request) {
+    public BookingResponse create(BookingRequest request, Long ownerId) {
         if (request.quantity() < 1 || request.quantity() > 10)
             throw new BusinessRuleException("Quantity must be between 1 and 10");
-        CustomerView customer;
-        try { customer = customers.get(request.customerId()); }
-        catch (FeignException.NotFound ex) { throw new ResourceNotFoundException("Customer", request.customerId()); }
-        if (customer == null || !request.customerId().equals(customer.id()))
+        if (!ownerId.equals(request.customerId()))
             throw new ResourceNotFoundException("Customer", request.customerId());
 
         EventView event;
@@ -61,16 +54,17 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
-    public BookingResponse get(UUID id) { return BookingResponse.from(find(id)); }
+    public BookingResponse get(UUID id, Long ownerId) { return BookingResponse.from(find(id, ownerId)); }
 
     @Transactional(readOnly = true)
-    public List<BookingResponse> getByCustomer(Long customerId) {
+    public List<BookingResponse> getByCustomer(Long customerId, Long ownerId) {
+        if (!ownerId.equals(customerId)) throw new ResourceNotFoundException("Customer", customerId);
         return bookings.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
                 .map(BookingResponse::from).toList();
     }
 
-    public BookingResponse cancel(UUID id) {
-        Booking booking = find(id);
+    public BookingResponse cancel(UUID id, Long ownerId) {
+        Booking booking = find(id, ownerId);
         if (booking.getStatus() == BookingStatus.CANCELLED) return BookingResponse.from(booking);
         SeatInventory inventory = seats.findById(booking.getEventId())
                 .orElseThrow(() -> new BusinessRuleException("Seat inventory not found"));
@@ -80,7 +74,7 @@ public class BookingService {
         return BookingResponse.from(bookings.saveAndFlush(booking));
     }
 
-    private Booking find(UUID id) {
-        return bookings.findById(id).orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+    private Booking find(UUID id, Long ownerId) {
+        return bookings.findByIdAndCustomerId(id, ownerId).orElseThrow(() -> new ResourceNotFoundException("Booking", id));
     }
 }

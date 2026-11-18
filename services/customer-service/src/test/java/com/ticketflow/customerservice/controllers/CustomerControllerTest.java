@@ -3,6 +3,7 @@ package com.ticketflow.customerservice.controllers;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.net.URI;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -35,27 +38,27 @@ class CustomerControllerTest {
 
     @Test
     void createThenGetThenDelete() throws Exception {
-        String location = mockMvc.perform(post("/api/v1/customers")
+        String location = mockMvc.perform(post("/api/v1/customers").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(uniqueEmail())))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists("Location"))
                 .andReturn().getResponse().getHeader("Location");
 
-        mockMvc.perform(get(URI.create(location)))
+        mockMvc.perform(get(URI.create(location)).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("John"));
 
-        mockMvc.perform(delete(URI.create(location)))
+        mockMvc.perform(delete(URI.create(location)).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get(URI.create(location)))
+        mockMvc.perform(get(URI.create(location)).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void rejectsInvalidEmail() throws Exception {
-        mockMvc.perform(post("/api/v1/customers")
+        mockMvc.perform(post("/api/v1/customers").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("not-an-email")))
                 .andExpect(status().isBadRequest());
@@ -64,14 +67,48 @@ class CustomerControllerTest {
     @Test
     void rejectsDuplicateEmail() throws Exception {
         String email = uniqueEmail();
-        mockMvc.perform(post("/api/v1/customers")
+        mockMvc.perform(post("/api/v1/customers").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(email)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/api/v1/customers")
+        mockMvc.perform(post("/api/v1/customers").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(email)))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void onlyAdminCanLinkAnExistingProfileAndCannotReassignIt() throws Exception {
+        var admin = jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        String subject = UUID.randomUUID().toString();
+        var client = jwt().jwt(j -> j.subject(subject)).authorities(new SimpleGrantedAuthority("ROLE_CLIENT"));
+        String location = mockMvc.perform(post("/api/v1/customers").with(admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body(uniqueEmail())))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        var link = URI.create(location + "/identity/" + subject);
+        mockMvc.perform(put(link).with(client)).andExpect(status().isForbidden());
+        mockMvc.perform(put(link).with(admin)).andExpect(status().isNoContent());
+        mockMvc.perform(put(link).with(admin)).andExpect(status().isNoContent());
+        mockMvc.perform(put(URI.create(location + "/identity/" + UUID.randomUUID())).with(admin))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/customers/me").with(client)).andExpect(status().isOk());
+    }
+
+    @Test
+    void profileIsLinkedOnlyToAuthenticatedSubject() throws Exception {
+        var alice = jwt().jwt(j -> j.subject("alice")).authorities(new SimpleGrantedAuthority("ROLE_CLIENT"));
+        var bob = jwt().jwt(j -> j.subject("bob")).authorities(new SimpleGrantedAuthority("ROLE_CLIENT"));
+        mockMvc.perform(get("/api/v1/customers/me")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/customers/me").with(alice).contentType(MediaType.APPLICATION_JSON)
+                .content(body(uniqueEmail()))).andExpect(status().isCreated());
+        mockMvc.perform(get("/api/v1/customers/me").with(alice)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/customers/me").with(bob)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/customers").with(alice)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/internal/v1/customers/me").with(alice)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/internal/v1/customers/me").with(jwt().jwt(j -> j.subject("alice"))
+                .authorities(new SimpleGrantedAuthority("ROLE_CLIENT"), new SimpleGrantedAuthority("SCOPE_customer:self"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.email").doesNotExist());
     }
 }

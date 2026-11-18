@@ -24,6 +24,7 @@
     </properties>
 
     <modules>
+        <module>security-common</module>
         <module>services/customer-service</module>
         <module>services/gateway-server</module>
         <module>services/Discovery-server</module>

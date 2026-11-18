@@ -10,7 +10,7 @@ target/
 *.iml
 *.iws
 out/
-
+docs/
 # OS
 .DS_Store
 

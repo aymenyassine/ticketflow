@@ -1,5 +1,6 @@
 package com.ticketflow.customerservice.exceptions;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -16,6 +17,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(CustomerNotFoundException.class)
     ProblemDetail handleNotFound(CustomerNotFoundException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail conflictingProfile() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Profile conflicts with an existing record");
     }
 
     @ExceptionHandler(DuplicateEmailException.class)

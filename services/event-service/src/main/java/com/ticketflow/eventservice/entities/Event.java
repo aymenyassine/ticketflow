@@ -21,8 +21,14 @@ public class Event {
     @Enumerated(EnumType.STRING) @Column(nullable = false) private EventStatus status = EventStatus.DRAFT;
     @Column(nullable = false) private Instant createdAt = Instant.now();
 
+    @Column(updatable = false)
+    private String organizerSubject;
+
     protected Event() {}
-    public Event(EventRequest request) { apply(request); }
+    public Event(EventRequest request, String organizerSubject) {
+        apply(request);
+        this.organizerSubject = organizerSubject;
+    }
     public void update(EventRequest request) {
         if (status != EventStatus.DRAFT) throw new BusinessRuleException("Only a draft event can be updated");
         apply(request);

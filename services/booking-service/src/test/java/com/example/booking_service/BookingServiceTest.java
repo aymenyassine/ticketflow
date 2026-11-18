@@ -9,6 +9,7 @@ import com.example.booking_service.client.dto.*;
 import com.example.booking_service.dto.*;
 import com.example.booking_service.entities.*;
 import com.example.booking_service.exceptions.BusinessRuleException;
+import com.example.booking_service.exceptions.ResourceNotFoundException;
 import com.example.booking_service.repos.*;
 import com.example.booking_service.service.BookingService;
 import java.math.BigDecimal;
@@ -27,13 +28,11 @@ import org.springframework.test.util.ReflectionTestUtils;
 class BookingServiceTest {
     @Mock BookingRepo bookings;
     @Mock SeatInventoryRepo seats;
-    @Mock CustomerFeignClient customers;
     @Mock EventCatalogueFeignClient events;
     @InjectMocks BookingService service;
 
     @Test void reservesSeatsAtEventPriceAndReleasesThemOnCancel() {
         UUID eventId = UUID.randomUUID(), bookingId = UUID.randomUUID();
-        when(customers.get(1L)).thenReturn(new CustomerView(1L));
         when(events.getPublished(eventId)).thenReturn(new EventView(eventId, "Concert",
                 Instant.now().plusSeconds(3600), new BigDecimal("100.00"), 3, "PUBLISHED"));
         when(seats.findById(eventId)).thenReturn(Optional.empty());
@@ -44,17 +43,26 @@ class BookingServiceTest {
             savedBooking.set(booking);
             return booking;
         });
-        when(bookings.findById(bookingId)).thenAnswer(inv -> Optional.of(savedBooking.get()));
+        when(bookings.findByIdAndCustomerId(bookingId, 1L)).thenAnswer(inv -> Optional.of(savedBooking.get()));
         SeatInventory[] saved = new SeatInventory[1];
         doAnswer(inv -> { saved[0] = inv.getArgument(0); return saved[0]; }).when(seats).saveAndFlush(any());
 
-        BookingResponse response = service.create(new BookingRequest(1L, eventId, 2));
+        BookingResponse response = service.create(new BookingRequest(1L, eventId, 2), 1L);
         assertEquals(new BigDecimal("200.00"), response.totalPrice());
         assertEquals(2, saved[0].getReserved());
         when(seats.findById(eventId)).thenReturn(Optional.of(saved[0]));
-        service.cancel(bookingId);
+        service.cancel(bookingId, 1L);
         assertEquals(0, saved[0].getReserved());
         assertEquals(BookingStatus.CANCELLED, savedBooking.get().getStatus());
+    }
+
+    @Test void rejectsAnotherCustomerBeforeAccessingInventoryOrListingBookings() {
+        var request = new BookingRequest(2L, UUID.randomUUID(), 1);
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.create(request, 1L));
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getByCustomer(2L, 1L));
+        verifyNoInteractions(events, seats, bookings);
     }
 
     @Test void rejectsMoreSeatsThanCapacity() {

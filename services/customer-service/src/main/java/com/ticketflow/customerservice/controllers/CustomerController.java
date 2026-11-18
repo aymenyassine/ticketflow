@@ -1,5 +1,7 @@
 package com.ticketflow.customerservice.controllers;
 
+import java.util.UUID;
+
 import com.ticketflow.customerservice.dto.CustomerRequest;
 import com.ticketflow.customerservice.dto.CustomerResponse;
 import com.ticketflow.customerservice.service.CustomerService;
@@ -48,6 +50,12 @@ public class CustomerController {
     @PutMapping("/{id}")
     CustomerResponse update(@PathVariable Long id, @Valid @RequestBody CustomerRequest request) {
         return CustomerResponse.from(service.update(id, request));
+    }
+
+    @PutMapping("/{id}/identity/{subject}")
+    ResponseEntity<Void> linkExisting(@PathVariable Long id, @PathVariable UUID subject) {
+        service.linkExisting(id, subject.toString());
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")

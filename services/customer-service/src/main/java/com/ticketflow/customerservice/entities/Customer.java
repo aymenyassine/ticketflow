@@ -16,6 +16,14 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(unique = true)
+    private String keycloakSubject;
+
+    public Customer(String firstName, String lastName, String email, String phone, String subject) {
+        this(firstName, lastName, email, phone);
+        this.keycloakSubject = subject;
+    }
+
     @Column(nullable = false)
     private String firstName;
 

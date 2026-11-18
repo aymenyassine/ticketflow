@@ -79,7 +79,8 @@ Prerequisites: JDK 21, Maven (or the included wrapper), Docker.
 
     git clone https://github.com/<your-user>/ticketflow.git
     cd ticketflow
-    mvn clean verify
+    ./mvnw clean verify
+    ./mvnw -pl security-common -am install -DskipTests
 
 ## Run the local infrastructure
 
@@ -113,6 +114,46 @@ Named volumes preserve service data between runs. Keycloak imports the realm
 and creates the bootstrap administrator on initial setup. To start MySQL alone,
 use `docker compose -f infra/docker-compose.yml up -d mysql`.
 
+## TF-010 access rules
+
+Use the browser client `ticketflow-web` with OIDC authorization code and PKCE
+(S256). The local issuer is `http://localhost:8180/realms/ticketflow`.
+Set `TICKETFLOW_ISSUER` when using a different issuer. The gateway and APIs
+expect an access token for the `ticketflow-api` audience. Assign development
+users their appropriate realm roles in Keycloak.
+
+| Gateway path | Access |
+|---|---|
+| GET `/event-service/api/v1/events` and event details | Public published catalogue |
+| `/event-service/api/v1/admin/events` and its operations | ORGANISATEUR for their own events, ADMIN for all events |
+| POST / GET / PUT `/customer-service/api/v1/customers/me` | CLIENT creates, reads or updates their own profile |
+| Other customer management operations | ADMIN |
+| `/booking-service/api/v1/bookings` and its operations | CLIENT for reservations owned by their linked customer ID |
+
+To link an existing profile, an ADMIN verifies ownership and calls
+`PUT /customer-service/api/v1/customers/{id}/identity/{keycloakUserId}`
+with the user UUID from Keycloak. Repeating the same link is safe. Existing
+events with no organizer remain accessible for administration by ADMIN.
+
+Booking delegates the caller’s bearer token only to the internal Customer
+identity lookup, which requires CLIENT and the `customer:self` scope and
+returns the caller’s numeric customer ID. The public catalogue call carries
+no bearer. The gateway excludes internal paths. CORS uses
+`ticketflow.web-origin` (default `http://localhost:4200`). Each gateway
+instance limits each route to `ticketflow.requests-per-route-per-minute`
+(default 600 requests per minute).
+
+**Existing TF-002 realm.** Startup import skips an existing realm. In the
+Keycloak admin console, create the OpenID Connect client scope `customer:self`,
+enable **Include in token scope**, and assign it as **Default** to
+`ticketflow-web`. In the client's dedicated scope, add an **Audience** mapper
+with custom audience `ticketflow-api` included in access tokens. Under
+**Client scopes → Evaluate**, choose a user with CLIENT and verify that the
+access token contains `sub`, `aud`, `realm_access.roles` and `scope`.
+If the role claim is missing, add a **User Realm Role** mapper with token claim
+`realm_access.roles`, multivalued string, included in access tokens. Sign in
+again to obtain the updated token. New local realms use the supplied JSON.
+
 ## Centralized configuration
 
 Config Server reads the separate `ticketflow-config` Git repository on its
@@ -134,10 +175,10 @@ configurations and the refreshable message with:
 
     curl http://localhost:8888/customer-service/default/main
     curl http://localhost:8888/api-gateway/default/main
-    curl http://localhost:8081/api/config/message
+    curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8081/api/config/message
 
 After a change to `ticketflow.message` is committed and pushed, refresh the
-running customer instance with `curl -X POST http://localhost:8081/actuator/refresh`.
+running customer instance with `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8081/actuator/refresh`.
 Keep secrets out of the configuration repository.
 
 ## Who is this for?

@@ -81,15 +81,37 @@ Prerequisites: JDK 21, Maven (or the included wrapper), Docker.
     cd ticketflow
     mvn clean verify
 
-## Run MySQL with Docker
+## Run the local infrastructure
 
-Only MySQL runs in Docker. The Spring services run locally and connect to it on
-`localhost:3307` (Docker maps host port 3307 to MySQL port 3306):
+From the repository root, copy the example once, then set a private
+`KC_BOOTSTRAP_ADMIN_PASSWORD` in the Git-ignored `.env` before the first startup.
 
-    docker compose -f infra/docker-compose.yml up -d mysql
+    cp -n .env.example .env
+    docker compose --env-file .env -f infra/docker-compose.yml up -d --wait
+    docker compose -f infra/docker-compose.yml ps
 
-The `customer_service`, `booking_service`, and `event_service` schemas are
-initialized automatically. MySQL data persists in the `mysql_data` volume.
+Start the Spring applications locally once all three services are healthy.
+MySQL uses `localhost:3307` and initializes the customer, booking and event
+schemas. Spring clients use `localhost:9092` for Kafka. Containers on the
+Compose network use `kafka:29092`. The Kafka check queries the broker for
+its topics. Keycloak runs in development mode on `http://localhost:8180`.
+Its check waits for the imported TicketFlow realm to serve OIDC metadata.
+
+    # Verify OIDC discovery and send/read one Kafka message (Bash, curl, Python 3).
+    ./infra/scripts/check-local.sh
+    docker compose -f infra/docker-compose.yml down
+
+The realm seeds a public `ticketflow-web` client for `http://localhost:4200`
+(authorization code with PKCE) and local roles CLIENT, ORGANISATEUR, SUPPORT,
+and ADMIN. To inspect Kafka visually, start the optional UI at
+`http://localhost:8090` and include its profile when stopping:
+
+    docker compose -f infra/docker-compose.yml --profile tools up -d --wait
+    docker compose -f infra/docker-compose.yml --profile tools down
+
+Named volumes preserve service data between runs. Keycloak imports the realm
+and creates the bootstrap administrator on initial setup. To start MySQL alone,
+use `docker compose -f infra/docker-compose.yml up -d mysql`.
 
 ## Centralized configuration
 

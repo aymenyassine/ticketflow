@@ -1,0 +1,259 @@
+openapi: "3.0.3"
+info:
+  title: "TicketFlow - Customer API"
+  version: "0.1.0"
+  description: "Profil du client identifié par le sujet du JWT. Les opérations internes sont appelées directement entre services."
+security:
+  - bearerAuth: []
+paths:
+  /internal/v1/customers/{customerId}/notification-recipient:
+    get:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Résoudre le destinataire autorisé"
+      description: "Accès interservices avec permission de notification. Customer vérifie l’autorisation de remise pour cette finalité avant de retourner l’adresse minimale. Un refus de remise retourne 403."
+      parameters:
+        - in: "path"
+          name: "customerId"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 1
+            format: "int64"
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["email"]
+                properties:
+                  email:
+                    type: "string"
+                    format: "email"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/customers/me:
+    get:
+      summary: "Consulter mon profil"
+      responses:
+        "200":
+          description: "Profil personnel"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+    post:
+      summary: "Créer mon profil"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CustomerRequest"
+      responses:
+        "201":
+          description: "Profil créé"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "409":
+          description: "Conflit métier"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+    put:
+      summary: "Modifier mon profil"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CustomerRequest"
+      responses:
+        "200":
+          description: "Profil mis à jour"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit métier"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/customers/me:
+    get:
+      summary: "Résoudre mon identité interne"
+      description: "Rôle CLIENT et scope customer:self requis."
+      responses:
+        "200":
+          description: "Identifiant associé au sujet du JWT"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["id"]
+                properties:
+                  id:
+                    type: "integer"
+                    format: "int64"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/customers/me/eligibility:
+    get:
+      summary: "Vérifier mon éligibilité"
+      x-statut: "CIBLE - à ratifier"
+      description: "CIBLE - à ratifier. Réservé aux appels interservices avec identité déléguée."
+      responses:
+        "200":
+          description: "Décision d’éligibilité"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["customerId", "active", "bookingAllowed"]
+                properties:
+                  customerId:
+                    type: integer
+                    format: int64
+                  active:
+                    type: boolean
+                  bookingAllowed:
+                    type: "boolean"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    CustomerRequest:
+      type: "object"
+      required: ["firstName","lastName","email"]
+      properties:
+        firstName:
+          type: "string"
+          minLength: 1
+        lastName:
+          type: "string"
+          minLength: 1
+        email:
+          type: "string"
+          format: "email"
+        phone:
+          type: "string"
+          nullable: true
+    CustomerResponse:
+      type: "object"
+      required: ["id","firstName","lastName","email","createdAt"]
+      properties:
+        id:
+          type: "integer"
+          format: "int64"
+        firstName:
+          type: "string"
+          minLength: 1
+        lastName:
+          type: "string"
+          minLength: 1
+        email:
+          type: "string"
+          format: "email"
+        phone:
+          type: "string"
+          nullable: true
+        createdAt:
+          type: "string"
+          format: "date-time"
+    ProblemDetail:
+      type: "object"
+      required: ["status"]
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"

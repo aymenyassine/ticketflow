@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TicketIssued v1",
+  "description": "CIBLE - à ratifier",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "const": "TicketIssued"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "ticketId",
+            "bookingId",
+            "customerId",
+            "eventId"
+          ],
+          "properties": {
+            "ticketId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "bookingId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "customerId": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "eventId": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

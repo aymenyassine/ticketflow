@@ -1,0 +1,371 @@
+openapi: "3.0.3"
+info:
+  title: "TicketFlow - Booking API"
+  version: "0.1.0"
+  description: >
+    Les routes personnelles exigent le rôle CLIENT. Booking résout le propriétaire
+    par le JWT auprès de Customer. Les vues internes proposées sont réservées
+    au service autorisé pour chaque opération.
+x-inventaire:
+  statut: "CIBLE - à ratifier"
+  fournisseur: "Event (event.yaml)"
+  reservation: "POST /internal/v1/events/{eventId}/holds"
+  compensation: "DELETE /internal/v1/events/{eventId}/holds/{holdId}"
+  description: >
+    Booking conserve la clé d’idempotence lors d’une reprise de la demande.
+    Si sa sauvegarde échoue, il libère le hold retourné par Event.
+security:
+  - bearerAuth: []
+paths:
+  /internal/v1/bookings/{bookingId}/payment-context:
+    get:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Lire la réservation pour Payment"
+      description: "Réservé au service Payment autorisé. Booking fournit le propriétaire, le montant dû et l’éligibilité au paiement. Payment contrôle le propriétaire avant de présenter ou de créer sa tentative."
+      parameters:
+        - in: "path"
+          name: "bookingId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["bookingId","customerId","amount","currency","paymentAllowed"]
+                properties:
+                  bookingId:
+                    type: "string"
+                    format: "uuid"
+                  customerId:
+                    type: "integer"
+                    minimum: 1
+                    format: "int64"
+                  amount:
+                    type: "number"
+                    minimum: 0
+                  currency:
+                    type: "string"
+                    pattern: "^[A-Z]{3}$"
+                  paymentAllowed:
+                    type: "boolean"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/bookings/{bookingId}/ticket-context:
+    get:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Lire la réservation pour Ticket"
+      description: "Réservé au service Ticket autorisé. Ticket utilise la décision de Booking et le nombre de places pour émettre les billets."
+      parameters:
+        - in: "path"
+          name: "bookingId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["bookingId","customerId","eventId","quantity","issuanceAllowed"]
+                properties:
+                  bookingId:
+                    type: "string"
+                    format: "uuid"
+                  customerId:
+                    type: "integer"
+                    minimum: 1
+                    format: "int64"
+                  eventId:
+                    type: "string"
+                    format: "uuid"
+                  quantity:
+                    type: "integer"
+                    minimum: 1
+                  issuanceAllowed:
+                    type: "boolean"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/bookings:
+    post:
+      summary: "Créer ma réservation"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingRequest"
+      responses:
+        "201":
+          description: "Réservation créée"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit métier"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant indisponible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/bookings/{id}:
+    parameters:
+      - name: "id"
+        in: "path"
+        required: true
+        description: "Identifiant de la réservation"
+        schema:
+          type: "string"
+          format: "uuid"
+    get:
+      summary: "Consulter ma réservation"
+      responses:
+        "200":
+          description: "Réservation du client connecté"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant indisponible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/bookings/customer/{customerId}:
+    parameters:
+      - name: "customerId"
+        in: "path"
+        required: true
+        description: "Doit correspondre au client identifié par le JWT."
+        schema:
+          type: "integer"
+          format: "int64"
+    get:
+      summary: "Lister mes réservations"
+      responses:
+        "200":
+          description: "Réservations par date de création décroissante"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/BookingResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant indisponible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/bookings/{id}/cancel:
+    parameters:
+      - name: "id"
+        in: "path"
+        required: true
+        description: "Identifiant de la réservation"
+        schema:
+          type: "string"
+          format: "uuid"
+    post:
+      summary: "Annuler ma réservation"
+      responses:
+        "200":
+          description: "Réservation annulée"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit métier"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant indisponible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    BookingRequest:
+      type: "object"
+      required: ["customerId","eventId","quantity"]
+      properties:
+        customerId:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Champ exigé par le DTO actuel. Le serveur compare cette valeur à l’identité issue du JWT. Une différence produit un 404."
+        eventId:
+          type: "string"
+          format: "uuid"
+        quantity:
+          type: "integer"
+          minimum: 1
+          maximum: 10
+    BookingResponse:
+      type: "object"
+      required: ["id","customerId","eventId","eventTitle","quantity","unitPrice","totalPrice","status","createdAt"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        customerId:
+          type: "integer"
+          format: "int64"
+        eventId:
+          type: "string"
+          format: "uuid"
+        eventTitle:
+          type: "string"
+        quantity:
+          type: "integer"
+        unitPrice:
+          type: "number"
+        totalPrice:
+          type: "number"
+        status:
+          type: "string"
+          enum: ["PENDING","CANCELLED"]
+        createdAt:
+          type: "string"
+          format: "date-time"
+    ProblemDetail:
+      type: "object"
+      required: ["status"]
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"

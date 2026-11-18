@@ -1,0 +1,327 @@
+openapi: "3.0.3"
+info:
+  title: "TicketFlow - Event API"
+  version: "0.1.0"
+  description: "Catalogue public. Le bloc x-cible décrit la proposition de recherche paginée."
+paths:
+  /internal/v1/events/{eventId}/holds:
+    post:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Réserver temporairement des places"
+      description: "Booking appelle Event avec une identité de service autorisée. La même clé et le même contenu restituent le hold initial. Une clé réutilisée avec un contenu différent ou un stock insuffisant produit un conflit."
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: "path"
+          name: "eventId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - in: "header"
+          name: "Idempotency-Key"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["tierId","quantity"]
+              properties:
+                tierId:
+                  type: "string"
+                  format: "uuid"
+                quantity:
+                  type: "integer"
+                  minimum: 1
+      responses:
+        "201":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/InventoryHold"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit avec l’état courant ou la clé d’idempotence."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/events/{eventId}/holds/{holdId}:
+    delete:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Libérer les places retenues"
+      description: "Compensation appelée par Booking si la sauvegarde échoue. Une libération répétée du même hold déjà libéré réussit également."
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: "path"
+          name: "eventId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - in: "path"
+          name: "holdId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "204":
+          description: "Traitement accepté."
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit avec l’état courant ou la clé d’idempotence."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/events:
+    get:
+      summary: "Lister les événements publiés"
+      parameters:
+        - name: "venue"
+          in: "query"
+          required: false
+          description: "Nom complet, sans distinction de casse. Les espaces aux extrémités sont ignorés. Une valeur vide inclut tous les lieux."
+          schema:
+            type: "string"
+      x-cible:
+        statut: "CIBLE - à ratifier"
+        description: "Remplacement proposé du tableau par une page. Changement incompatible à versionner ou à coordonner avant activation."
+        parameters:
+          - name: "q"
+            in: "query"
+            schema:
+              type: "string"
+          - name: "city"
+            in: "query"
+            schema:
+              type: "string"
+          - name: "page"
+            in: "query"
+            schema:
+              type: "integer"
+              minimum: 0
+              default: 0
+          - name: "size"
+            in: "query"
+            schema:
+              type: "integer"
+              minimum: 1
+              maximum: 50
+              default: 20
+          - name: "sort"
+            in: "query"
+            schema:
+              type: "string"
+        responses:
+          "200":
+            description: "Résultats paginés"
+            content:
+              "application/json":
+                schema:
+                  $ref: "#/components/schemas/PublicEventPage"
+          "400":
+            description: "Requête invalide"
+            content:
+              "application/problem+json":
+                schema:
+                  $ref: "#/components/schemas/ProblemDetail"
+      responses:
+        "200":
+          description: "Par date de début croissante. Tableau vide si aucun résultat."
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/EventResponse"
+  /api/v1/events/{id}:
+    get:
+      summary: "Consulter un événement publié"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Identifiant de l’événement"
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Événement publié"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/EventResponse"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    InventoryHold:
+      type: "object"
+      required: ["holdId","eventId","tierId","title","quantity","unitPrice","total","currency","expiresAt"]
+      properties:
+        holdId:
+          type: "string"
+          format: "uuid"
+        eventId:
+          type: "string"
+          format: "uuid"
+        tierId:
+          type: "string"
+          format: "uuid"
+        title:
+          type: "string"
+        quantity:
+          type: "integer"
+          minimum: 1
+        unitPrice:
+          type: "number"
+          minimum: 0
+        total:
+          type: "number"
+          minimum: 0
+        currency:
+          type: "string"
+          pattern: "^[A-Z]{3}$"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+    EventResponse:
+      type: "object"
+      required: ["id","title","venue","startsAt","price","capacity","status","createdAt"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        title:
+          type: "string"
+        description:
+          type: "string"
+          nullable: true
+        venue:
+          type: "string"
+        startsAt:
+          type: "string"
+          format: "date-time"
+        price:
+          type: "number"
+        capacity:
+          type: "integer"
+          format: "int32"
+        status:
+          type: "string"
+          enum: ["PUBLISHED"]
+        createdAt:
+          type: "string"
+          format: "date-time"
+    PublicEventPage:
+      type: "object"
+      required: ["content","page","size","totalElements"]
+      properties:
+        content:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PublicEvent"
+        page:
+          type: "integer"
+        size:
+          type: "integer"
+        totalElements:
+          type: "integer"
+          format: "int64"
+    PublicEvent:
+      type: "object"
+      required: ["id","title","startsAt","city","startingPrice"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        title:
+          type: "string"
+        startsAt:
+          type: "string"
+          format: "date-time"
+        city:
+          type: "string"
+        startingPrice:
+          type: "number"
+    ProblemDetail:
+      type: "object"
+      required: ["status"]
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"

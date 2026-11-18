@@ -1,0 +1,169 @@
+openapi: "3.0.3"
+info:
+  title: "TicketFlow - Ticket API"
+  version: "0.1.0"
+  description: "CIBLE - à ratifier. Consultation des billets du client identifié par le JWT."
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/tickets/verify:
+    post:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Contrôler et utiliser un billet"
+      description: "Réservé au personnel de contrôle habilité pour l’événement. Code opaque transmis dans le corps. Le premier contrôle accepté enregistre l’usage atomiquement. Un code inconnu produit un 404, un second usage un 409."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["code"]
+              properties:
+                code:
+                  type: "string"
+                  minLength: 1
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["ticketId","usedAt"]
+                properties:
+                  ticketId:
+                    type: "string"
+                    format: "uuid"
+                  usedAt:
+                    type: "string"
+                    format: "date-time"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit avec l’état courant ou la clé d’idempotence."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/bookings/{bookingId}/ticket-usage:
+    get:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Vérifier l’usage des billets avant annulation"
+      description: "Réservé aux appels autorisés de Booking vers Ticket. anyUsed vaut vrai dès qu’au moins un billet de la réservation a été utilisé."
+      parameters:
+        - in: "path"
+          name: "bookingId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["bookingId","anyUsed"]
+                properties:
+                  bookingId:
+                    type: "string"
+                    format: "uuid"
+                  anyUsed:
+                    type: "boolean"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/tickets/me:
+    get:
+      summary: "Lister mes billets"
+      x-statut: "CIBLE - à ratifier"
+      responses:
+        "200":
+          description: "Billets du client connecté"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Ticket"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    Ticket:
+      type: "object"
+      required: ["id","bookingId","eventId","issuedAt"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        bookingId:
+          type: "string"
+          format: "uuid"
+        eventId:
+          type: "string"
+          format: "uuid"
+        issuedAt:
+          type: "string"
+          format: "date-time"
+    ProblemDetail:
+      type: "object"
+      required: ["status"]
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"

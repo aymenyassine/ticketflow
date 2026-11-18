@@ -1,0 +1,194 @@
+openapi: "3.0.3"
+info:
+  title: "TicketFlow - Payment API"
+  version: "0.1.0"
+  description: "CIBLE - à ratifier. Proposition de tentative de paiement pour une réservation du client connecté."
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/payments/attempts/{paymentId}:
+    get:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Consulter le résultat de ma tentative"
+      description: "Le propriétaire est résolu côté serveur depuis le JWT. Une tentative appartenant à un autre client produit un 404."
+      parameters:
+        - in: "path"
+          name: "paymentId"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Résultat de l’opération."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PaymentAttempt"
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "403":
+          description: "Appelant non habilité."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/payments/webhooks/provider:
+    post:
+      x-statut: "CIBLE - à ratifier"
+      summary: "Recevoir le résultat signé du prestataire"
+      description: "Signature proposée : HMAC-SHA256 en hexadécimal minuscule sur le timestamp Unix décimal, un point ASCII et les octets bruts du corps. Rejeter une signature invalide ou un timestamp distant de plus de 300 secondes avec 401. Le prestataire re-signe chaque livraison. Après authentification, dédupliquer par providerEventId et appliquer la transition une seule fois, atomiquement. Un doublon identique reçoit 204, une même clé avec un autre contenu ou une transition terminale contradictoire reçoit 409."
+      security:
+        - providerSignature: []
+      parameters:
+        - in: "header"
+          name: "X-Webhook-Timestamp"
+          required: true
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["providerEventId","paymentId","status"]
+              properties:
+                providerEventId:
+                  type: "string"
+                  minLength: 1
+                paymentId:
+                  type: "string"
+                  format: "uuid"
+                status:
+                  type: "string"
+                  enum: ["SUCCEEDED","FAILED"]
+      responses:
+        "204":
+          description: "Traitement accepté."
+        "400":
+          description: "Paramètres ou corps invalides."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification invalide."
+        "404":
+          description: "Ressource inconnue ou inaccessible."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit avec l’état courant ou la clé d’idempotence."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/payments/attempts:
+    post:
+      summary: "Créer une tentative de paiement"
+      x-statut: "CIBLE - à ratifier"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required: ["bookingId"]
+              properties:
+                bookingId:
+                  type: "string"
+                  format: "uuid"
+      description: "Le serveur vérifie le propriétaire et détermine le montant depuis la réservation."
+      responses:
+        "201":
+          description: "Tentative enregistrée"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PaymentAttempt"
+        "400":
+          description: "Requête invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Ressource introuvable ou inaccessible"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Conflit métier"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+components:
+  securitySchemes:
+    providerSignature:
+      type: "apiKey"
+      in: "header"
+      name: "X-Webhook-Signature"
+      description: "Signature HMAC du prestataire. Secret partagé conservé hors du dépôt."
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    PaymentAttempt:
+      type: "object"
+      required: ["id","bookingId","status"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        bookingId:
+          type: "string"
+          format: "uuid"
+        status:
+          type: "string"
+          enum: ["PENDING","SUCCEEDED","FAILED"]
+    ProblemDetail:
+      type: "object"
+      required: ["status"]
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        instance:
+          type: "string"

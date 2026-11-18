@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BookingConfirmed v1",
+  "description": "CIBLE - à ratifier",
+  "allOf": [
+    {
+      "$ref": "envelope.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "const": "BookingConfirmed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "bookingId",
+            "customerId",
+            "eventId",
+            "quantity"
+          ],
+          "properties": {
+            "bookingId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "customerId": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "eventId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
+        }
+      }
+    }
+  ]
+}

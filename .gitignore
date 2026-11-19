@@ -20,3 +20,6 @@ docs/
 # Logs & env
 *.log
 .env
+
+# Local config server override (machine-specific)
+**/application-default.yaml

@@ -20,6 +20,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/*").permitAll()
                     .requestMatchers("/api/v1/admin/events", "/api/v1/admin/events/**").hasAnyRole("ORGANISATEUR", "ADMIN")
+                    .requestMatchers("/internal/**").denyAll()
                     .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(TicketFlowJwt.converter())))
                 .build();

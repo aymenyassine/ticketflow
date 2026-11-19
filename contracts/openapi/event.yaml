@@ -4,6 +4,235 @@ info:
   version: "0.1.0"
   description: "Catalogue public. Le bloc x-cible décrit la proposition de recherche paginée."
 paths:
+  /api/v1/admin/events:
+    get:
+      summary: Lister les événements gérés
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+    post:
+      summary: Créer un brouillon
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventRequest'
+  /api/v1/admin/events/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      summary: Consulter un événement géré
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+    put:
+      summary: Modifier un brouillon
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventRequest'
+  /api/v1/admin/events/{id}/publish:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Publier un événement
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        schema:
+          type: string
+          format: uuid
+  /api/v1/admin/events/{id}/close:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      summary: Fermer un événement
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      parameters:
+      - name: X-Correlation-ID
+        in: header
+        schema:
+          type: string
+          format: uuid
+  /api/v1/admin/events/venues:
+    get:
+      summary: Lister les références Venue
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Venue'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+    post:
+      summary: Créer une référence Venue
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Venue'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueInput'
+  /api/v1/admin/events/categories:
+    get:
+      summary: Lister les références Category
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+    post:
+      summary: Créer une référence Category
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          description: Opération réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
   /internal/v1/events/{eventId}/holds:
     post:
       x-statut: "CIBLE - à ratifier"
@@ -285,6 +514,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
 components:
+  responses:
+    Error400: {description: "Requête invalide"}
+    Error401: {description: "Authentification requise"}
+    Error403: {description: "Rôle insuffisant"}
+    Error404: {description: "Ressource inconnue ou inaccessible"}
+    Error409: {description: "État, calendrier, capacité ou version incompatible"}
   securitySchemes:
     bearerAuth:
       type: "http"
@@ -321,34 +556,229 @@ components:
         expiresAt:
           type: "string"
           format: "date-time"
-    EventResponse:
-      type: "object"
-      required: ["id","title","venue","startsAt","price","capacity","status","createdAt"]
+    VenueInput:
+      type: object
+      required:
+      - name
+      - city
+      properties:
+        name:
+          type: string
+        city:
+          type: string
+        address: {type: string, nullable: true, maxLength: 255}
+    Venue:
+      type: object
+      required:
+      - id
+      - name
+      - city
       properties:
         id:
-          type: "string"
-          format: "uuid"
+          type: string
+          format: uuid
+        name:
+          type: string
+        city:
+          type: string
+        address: {type: string, nullable: true, maxLength: 255}
+    CategoryInput:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+    Category:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TierInput:
+      type: object
+      required:
+      - name
+      - price
+      - capacity
+      - maxPerOrder
+      - salesStart
+      - salesEnd
+      properties:
+        name:
+          type: string
+        price:
+          type: number
+          minimum: 0
+        capacity:
+          type: integer
+          minimum: 1
+        maxPerOrder:
+          type: integer
+          minimum: 1
+        salesStart:
+          type: string
+          format: date-time
+        salesEnd:
+          type: string
+          format: date-time
+    TicketTier:
+      type: object
+      required:
+      - id
+      - name
+      - price
+      - capacity
+      - maxPerOrder
+      - salesStart
+      - salesEnd
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: number
+          minimum: 0
+        capacity:
+          type: integer
+          minimum: 1
+        maxPerOrder:
+          type: integer
+          minimum: 1
+        salesStart:
+          type: string
+          format: date-time
+        salesEnd:
+          type: string
+          format: date-time
+    EventRequest:
+      type: object
+      required:
+      - title
+      - description
+      - startsAt
+      - capacity
+      properties:
         title:
-          type: "string"
+          type: string
         description:
-          type: "string"
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          minimum: 1
+        endsAt:
+          type: string
+          format: date-time
+        venueId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/TierInput'
+        version:
+          type: integer
+          minimum: 0
+        venue:
+          type: string
+        price:
+          type: number
+          minimum: 0
+      description: 'Catalogue : fournir lieu, catégorie, fin et tarifs avant publication. Le format historique utilise
+        venue et price. PUT remplace le brouillon ; transmettre sa version pour détecter une édition périmée.'
+    EventDetails:
+      type: object
+      required:
+      - id
+      - title
+      - venue
+      - startsAt
+      - price
+      - capacity
+      - status
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
           nullable: true
         venue:
-          type: "string"
+          type: string
         startsAt:
-          type: "string"
-          format: "date-time"
+          type: string
+          format: date-time
         price:
-          type: "number"
+          type: number
         capacity:
-          type: "integer"
-          format: "int32"
+          type: integer
+          format: int32
         status:
-          type: "string"
-          enum: ["PUBLISHED"]
+          type: string
+          enum:
+          - DRAFT
+          - PUBLISHED
+          - CLOSED
         createdAt:
-          type: "string"
-          format: "date-time"
+          type: string
+          format: date-time
+        venueId:
+          type: string
+          format: uuid
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        categoryId:
+          type: string
+          format: uuid
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        endsAt:
+          type: string
+          format: date-time
+          nullable: true
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketTier'
+    EventResponse:
+      allOf:
+      - $ref: '#/components/schemas/EventDetails'
+      - type: object
+        properties:
+          status:
+            type: string
+            enum:
+            - PUBLISHED
+    AdminEventResponse:
+      allOf:
+      - $ref: '#/components/schemas/EventDetails'
+      - type: object
+        required:
+        - version
+        properties:
+          version:
+            type: integer
+            minimum: 0
     PublicEventPage:
       type: "object"
       required: ["content","page","size","totalElements"]

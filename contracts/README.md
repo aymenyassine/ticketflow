@@ -5,12 +5,44 @@ Ces fichiers décrivent ce que les services échangent. Ouvrir le fichier OpenAP
 | Service | Implémenté dans ce dépôt | CIBLE - à ratifier |
 | --- | --- | --- |
 | [Customer](openapi/customer.yaml) | Créer, lire et modifier son profil. Résoudre son identité en interne. | Vérifier son éligibilité et déterminer le destinataire autorisé. |
-| [Event](openapi/event.yaml) | Lister les événements publiés avec le filtre facultatif `venue`, ou lire un événement par son UUID. | Rechercher par texte ou ville et renvoyer une page. Voir `x-cible`. Retenir et libérer des places pour Booking. |
+| [Event](openapi/event.yaml) | Gérer les lieux, catégories, brouillons et paliers tarifaires. Lister les événements publiés avec le filtre facultatif `venue`, ou lire un événement par son UUID. | Rechercher par texte ou ville et renvoyer une page. Voir `x-cible`. Retenir et libérer des places pour Booking. |
 | [Booking](openapi/booking.yaml) | Créer, consulter, lister et annuler ses réservations. | Fournir les données de réservation à Payment et Ticket. |
 | [Payment](openapi/payment.yaml) | | Créer une tentative, consulter son résultat et recevoir le webhook signé. |
 | [Ticket](openapi/ticket.yaml) | | Lister les billets, vérifier un code opaque et consulter l’usage avant annulation. |
 
 Une opération portant `x-statut: CIBLE - à ratifier` est une proposition. Dans Event, `x-cible` présente une évolution d’une route existante. Aujourd’hui, `GET /api/v1/events` renvoie directement un tableau. Passer à un objet paginé obligera les consommateurs à adapter leur lecture.
+
+## Gestion du catalogue Event (TF-006)
+
+Avec un jeton ORGANISATEUR ou ADMIN, passer par la Gateway avec le préfixe
+`/event-service/api/v1/admin/events`. Les sous-routes `/venues` et `/categories`
+acceptent GET et POST. Créer ou sélectionner les références, puis envoyer le
+brouillon à la route principale. Exemple de corps avec des identifiants à remplacer :
+
+```json
+{
+  "title": "Concert à Rabat", "description": "Concert du soir",
+  "venueId": "00000000-0000-4000-8000-000000000001",
+  "categoryId": "00000000-0000-4000-8000-000000000002",
+  "startsAt": "2030-06-01T19:00:00Z", "endsAt": "2030-06-01T21:00:00Z",
+  "capacity": 100,
+  "tiers": [
+    {"name": "Standard", "price": 100, "capacity": 80, "maxPerOrder": 4,
+     "salesStart": "2030-04-01T00:00:00Z", "salesEnd": "2030-06-01T18:00:00Z"},
+    {"name": "VIP", "price": 200, "capacity": 20, "maxPerOrder": 2,
+     "salesStart": "2030-04-01T00:00:00Z", "salesEnd": "2030-06-01T18:00:00Z"}
+  ]
+}
+```
+
+Pour remplacer un brouillon, utiliser PUT sur `/{id}` et renvoyer la `version` lue.
+Publier via POST sur `/{id}/publish`, fermer via POST sur `/{id}/close`.
+Le catalogue public expose les tarifs actifs et le prix minimum. La capacité
+représente la configuration de vente. La gestion des quantités disponibles relève
+de TF-008. Les anciens appels à tarif unique (`venue`, `price`) restent utilisables.
+Les migrations Flyway du service Event initialisent un schéma neuf ou ajoutent les
+tables du catalogue à la base Event de TF-010. Un ancien événement conserve ses
+données et peut passer au format catalogue lors de la modification d’un brouillon.
 
 ## Conventions REST
 

@@ -1,0 +1,69 @@
+# Exécuter dans l'ordre. Remplacer les jetons sans enregistrer de vrais secrets dans Git.
+@customerUrl = http://localhost:8081
+@accessToken = REMPLACER_PAR_ACCESS_TOKEN_CLIENT
+@notificationToken = REMPLACER_PAR_ACCESS_TOKEN_SERVICE_NOTIFICATION
+@customerId = REMPLACER_PAR_ID_RETOURNE
+
+### Créer son profil (201)
+POST {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"firstName":"Adam","lastName":"Zaghi","email":"adam.demo@example.com","phone":"+212600000000"}
+
+### Consulter son profil (200) et recopier id dans customerId
+GET {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+
+### Modifier son profil (200)
+PUT {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"firstName":"Adam","lastName":"Zaghi","email":"adam.demo@example.com","phone":null}
+
+### Consulter ses préférences (200)
+GET {{customerUrl}}/api/v1/customers/me/preferences
+Authorization: Bearer {{accessToken}}
+
+### Remplacer ses préférences (200)
+PUT {{customerUrl}}/api/v1/customers/me/preferences
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"locale":"fr","transactionalEmails":true,"informationalEmails":false}
+
+### Éligibilité (200, bookingAllowed=true) — scope customer:self requis
+GET {{customerUrl}}/internal/v1/customers/me/eligibility
+Authorization: Bearer {{accessToken}}
+
+### Destinataire (200) — jeton du compte de service Notification uniquement
+GET {{customerUrl}}/internal/v1/customers/{{customerId}}/notification-recipient?purpose=TRANSACTIONAL
+Authorization: Bearer {{notificationToken}}
+
+### Finalité non autorisée (403)
+GET {{customerUrl}}/internal/v1/customers/{{customerId}}/notification-recipient?purpose=INFORMATIONAL
+Authorization: Bearer {{notificationToken}}
+
+### Fermer son profil (204) — utiliser un utilisateur de démonstration
+DELETE {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+
+### Répéter la fermeture (204, même closedAt)
+DELETE {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+
+### Éligibilité après fermeture (200, active=false et bookingAllowed=false)
+GET {{customerUrl}}/internal/v1/customers/me/eligibility
+Authorization: Bearer {{accessToken}}
+
+### L'identité reste disponible pour l'historique (200)
+GET {{customerUrl}}/internal/v1/customers/me
+Authorization: Bearer {{accessToken}}
+
+### Modification refusée après fermeture (409)
+PUT {{customerUrl}}/api/v1/customers/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"firstName":"Adam","lastName":"Zaghi","email":"adam.demo@example.com","phone":null}

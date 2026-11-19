@@ -1,0 +1,20 @@
+# Optional local Customer database. Independent of the team's MySQL Compose.
+services:
+  customer-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: customer_service
+      POSTGRES_USER: ${CUSTOMER_DB_USERNAME:-ticketflow}
+      POSTGRES_PASSWORD: ${CUSTOMER_DB_PASSWORD:?Define CUSTOMER_DB_PASSWORD in the root .env}
+    ports:
+      - "127.0.0.1:${CUSTOMER_DB_PORT:-5432}:5432"
+    volumes:
+      - customer_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  customer_postgres_data:

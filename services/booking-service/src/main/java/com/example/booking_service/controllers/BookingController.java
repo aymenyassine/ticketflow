@@ -3,6 +3,7 @@ package com.example.booking_service.controllers;
 import com.example.booking_service.dto.BookingRequest;
 import com.example.booking_service.dto.BookingResponse;
 import com.example.booking_service.service.BookingService;
+import com.example.booking_service.exceptions.BusinessRuleException;
 import jakarta.validation.Valid;
 import com.example.booking_service.client.CustomerFeignClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping({"/api/v1/bookings", "/api/v1/bookings/"})
@@ -27,7 +29,14 @@ public class BookingController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BookingResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody BookingRequest request) {
-        return service.create(request, customerId(jwt));
+        var eligibility = customers.eligibility("Bearer " + jwt.getTokenValue());
+        if (eligibility == null || eligibility.customerId() == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Customer eligibility is unavailable");
+        }
+        if (!eligibility.active() || !eligibility.bookingAllowed()) {
+            throw new BusinessRuleException("Customer account is not eligible for booking");
+        }
+        return service.create(request, eligibility.customerId());
     }
 
     @GetMapping("/{id}")
@@ -44,7 +53,7 @@ public class BookingController {
     public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.cancel(id, customerId(jwt));
     }
-    // Delegate this bearer only to the customer identity endpoint.
+    // Identity still resolves after closure so existing bookings remain accessible.
     private Long customerId(Jwt jwt) {
         return customers.me("Bearer " + jwt.getTokenValue()).id();
     }

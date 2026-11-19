@@ -1,6 +1,7 @@
 package com.ticketflow.customerservice.dto;
 
 import com.ticketflow.customerservice.entities.Customer;
+import com.ticketflow.customerservice.entities.CustomerStatus;
 import java.time.Instant;
 
 public record CustomerResponse(
@@ -9,10 +10,12 @@ public record CustomerResponse(
         String lastName,
         String email,
         String phone,
-        Instant createdAt) {
+        Instant createdAt,
+        CustomerStatus status,
+        Instant closedAt) {
 
     public static CustomerResponse from(Customer c) {
         return new CustomerResponse(c.getId(), c.getFirstName(), c.getLastName(),
-                c.getEmail(), c.getPhone(), c.getCreatedAt());
+                c.getEmail(), c.getPhone(), c.getCreatedAt(), c.getStatus(), c.getClosedAt());
     }
 }

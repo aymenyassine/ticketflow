@@ -1,43 +1,60 @@
 # Booking Service
 
-Version simple et locale pour preparer le prochain TP.
-Structure : entities, repos, dto, service, controllers et exceptions.
-
-Le service enregistre les reservations et leurs lignes avec JPA/MySQL (`booking_service`).
-Il permet la creation, la consultation, la confirmation manuelle, l'annulation et l'expiration apres 15 minutes.
-Il n'appelle ni Customer Service ni Event Service. Les identifiants fournis sont enregistres sans verification distante.
-Aucune place n'est retiree ou restituee dans Event Service.
-Le prix unitaire est fourni dans la requete pour cette etape pedagogique ; il faudra recuperer le vrai prix du catalogue pendant le TP.
+Le service crée, consulte et annule les réservations du client authentifié.
+Il utilise OpenFeign pour consulter Customer et le catalogue Event.
 
 ## API
 
-| Methode | Chemin | Action |
-| --- | --- | --- |
-| POST | /api/v1/bookings | Creer |
-| GET | /api/v1/bookings/{id} | Consulter |
-| GET | /api/v1/bookings/customer/{customerId} | Reservations d'un client |
-| POST | /api/v1/bookings/{id}/confirm | Confirmer |
-| POST | /api/v1/bookings/{id}/cancel | Annuler |
+Les routes exigent le rôle CLIENT. Via la Gateway, ajouter le préfixe `/booking-service`.
 
-Exemple de creation :
+| Méthode | Chemin | Action |
+| --- | --- | --- |
+| POST | `/api/v1/bookings` | Créer une réservation PENDING |
+| GET | `/api/v1/bookings/{id}` | Consulter sa réservation |
+| GET | `/api/v1/bookings/customer/{customerId}` | Lister ses réservations |
+| POST | `/api/v1/bookings/{id}/cancel` | Annuler sa réservation |
 
 ```json
 {
   "customerId": 1,
   "eventId": "11111111-1111-1111-1111-111111111111",
-  "ticketTierId": "22222222-2222-2222-2222-222222222222",
-  "quantity": 2,
-  "unitPrice": 100
+  "quantity": 2
 }
 ```
 
-Le total calcule est 200. La quantite doit etre comprise entre 1 et 10 et le prix doit etre positif ou nul.
-La base locale MySQL est persistante. Demarrer MySQL avec `docker compose -f infra/docker-compose.yml up -d mysql` ; la connexion par defaut utilise `localhost:3307`, utilisateur/mot de passe `ticketflow`. Les variables `DB_HOST`, `DB_PORT`, `DB_USERNAME` et `DB_PASSWORD` permettent de personnaliser la connexion.
-Config Server et Eureka restent configures comme dans les autres services.
-Le port local par defaut est 8084 ; la configuration centralisee peut le remplacer.
+Le prix et le titre viennent du catalogue public Event. La quantité doit être entre
+1 et 10. L'inventaire actuel est local à Booking ; il ne modifie pas encore le stock
+Event. Les holds distribués relèvent de TF-008/TF-013.
 
-Depuis la racine du projet :
+## Intégration Customer TF-009
 
-```powershell
-mvn -f services/booking-service/pom.xml spring-boot:run
+À la création, Booking appelle `/internal/v1/customers/me/eligibility` en déléguant
+le bearer uniquement à Customer. Le jeton doit contenir CLIENT et `customer:self`.
+Le `customerId` demandé doit correspondre à l'identité retournée. Un profil fermé
+ou non éligible entraîne 409 avant tout accès au catalogue ou à l'inventaire.
+Une décision manquante ne permet pas de créer une réservation.
+
+Les lectures et annulations utilisent toujours `/internal/v1/customers/me`, qui
+retourne seulement `{id}`. Elles restent accessibles après fermeture du profil.
+Le catalogue public Event ne reçoit pas le bearer du client.
+
+La vérification d'éligibilité est ponctuelle. Une fermeture concurrente ne provoque
+pas l'annulation automatique d'une création déjà en cours. Déployer Customer avant
+cette version de Booking.
+
+## Lancer et tester
+
+Les paramètres de connexion MySQL et d'Eureka viennent de Config Server. Démarrer
+l'infrastructure, Config Server, Eureka, Customer et Event avant Booking.
+
+```sh
+./mvnw -pl security-common -am install -DskipTests
+./mvnw -pl services/booking-service spring-boot:run
+```
+
+Le profil PostgreSQL ajouté dans TF-009 concerne Customer. Il ne change pas la base
+Booking. Tests autonomes sur H2 avec clients distants simulés :
+
+```sh
+./mvnw -pl services/booking-service -am test
 ```

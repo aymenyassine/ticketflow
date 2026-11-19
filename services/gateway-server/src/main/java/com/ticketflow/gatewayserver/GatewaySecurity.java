@@ -31,7 +31,8 @@ public class GatewaySecurity {
                 .authorizeExchange(routes -> routes
                     .pathMatchers(HttpMethod.GET, "/actuator/health", "/event-service/api/v1/events",
                             "/event-service/api/v1/events/*").permitAll()
-                    .pathMatchers("/customer-service/api/v1/customers/me").hasRole("CLIENT")
+                    .pathMatchers("/customer-service/api/v1/customers/me",
+                            "/customer-service/api/v1/customers/me/preferences").hasRole("CLIENT")
                     .pathMatchers("/customer-service/api/v1/customers", "/customer-service/api/v1/customers/**").hasRole("ADMIN")
                     .pathMatchers("/event-service/api/v1/admin/events", "/event-service/api/v1/admin/events/**")
                         .hasAnyRole("ORGANISATEUR", "ADMIN")

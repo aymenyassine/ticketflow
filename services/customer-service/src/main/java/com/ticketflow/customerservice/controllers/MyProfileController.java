@@ -2,6 +2,8 @@ package com.ticketflow.customerservice.controllers;
 
 import com.ticketflow.customerservice.dto.CustomerRequest;
 import com.ticketflow.customerservice.dto.CustomerResponse;
+import com.ticketflow.customerservice.dto.CustomerPreferencesRequest;
+import com.ticketflow.customerservice.dto.CustomerPreferencesResponse;
 import com.ticketflow.customerservice.service.CustomerService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -30,13 +32,23 @@ public class MyProfileController {
 
     @PutMapping("/api/v1/customers/me")
     CustomerResponse update(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CustomerRequest request) {
-        return CustomerResponse.from(customers.update(customers.bySubject(jwt.getSubject()).getId(), request));
+        return CustomerResponse.from(customers.updateBySubject(jwt.getSubject(), request));
     }
 
-    @GetMapping("/internal/v1/customers/me")
-    CustomerIdentity identity(@AuthenticationPrincipal Jwt jwt) {
-        return new CustomerIdentity(customers.bySubject(jwt.getSubject()).getId());
+    @GetMapping("/api/v1/customers/me/preferences")
+    CustomerPreferencesResponse preferences(@AuthenticationPrincipal Jwt jwt) {
+        return customers.preferences(jwt.getSubject());
     }
 
-    record CustomerIdentity(Long id) {}
+    @PutMapping("/api/v1/customers/me/preferences")
+    CustomerPreferencesResponse preferences(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody CustomerPreferencesRequest request) {
+        return customers.updatePreferences(jwt.getSubject(), request);
+    }
+
+    @DeleteMapping("/api/v1/customers/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void close(@AuthenticationPrincipal Jwt jwt) {
+        customers.closeBySubject(jwt.getSubject());
+    }
 }

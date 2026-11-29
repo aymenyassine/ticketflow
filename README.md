@@ -113,6 +113,38 @@ and ADMIN. To inspect Kafka visually, start the optional UI at
 Named volumes preserve service data between runs. Keycloak imports the realm
 and creates the bootstrap administrator on initial setup. To start MySQL alone,
 use `docker compose -f infra/docker-compose.yml up -d mysql`.
+## TF-009 — Customer profiles and preferences
+
+Customer Service manages the business profile associated with a Keycloak
+identity. Authentication credentials remain in Keycloak; Customer Service
+stores profile data, preferences and account status.
+
+Creating a Keycloak user does not automatically create a Customer profile.
+An authenticated user with the CLIENT role creates their profile through
+POST /api/v1/customers/me. The backend links the profile to the JWT subject
+(`sub`); the client does not supply a Keycloak user ID.
+
+### Personal API
+
+The following paths are accessed through the gateway:
+
+| Method | Gateway path | Purpose |
+|---|---|---|
+| POST | `/customer-service/api/v1/customers/me` | Create the authenticated user's profile |
+| GET | `/customer-service/api/v1/customers/me` | Read their profile |
+| PUT | `/customer-service/api/v1/customers/me` | Update their profile |
+| GET | `/customer-service/api/v1/customers/me/preferences` | Read notification and language preferences |
+| PUT | `/customer-service/api/v1/customers/me/preferences` | Update preferences |
+| DELETE | `/customer-service/api/v1/customers/me` | Close the account logically |
+
+Supported preference fields:
+
+```json
+{
+  "locale": "fr",
+  "transactionalEmails": true,
+  "informationalEmails": false
+}
 
 ## TF-010 access rules
 

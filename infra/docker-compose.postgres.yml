@@ -1,20 +1,53 @@
-# Optional local Customer database. Independent of the team's MySQL Compose.
 services:
   customer-postgres:
     image: postgres:17
     environment:
       POSTGRES_DB: customer_service
-      POSTGRES_USER: ${CUSTOMER_DB_USERNAME:-ticketflow}
-      POSTGRES_PASSWORD: ${CUSTOMER_DB_PASSWORD:?Define CUSTOMER_DB_PASSWORD in the root .env}
+      POSTGRES_USER: ticketflow
+      POSTGRES_PASSWORD: ${CUSTOMER_DB_PASSWORD:?Definir CUSTOMER_DB_PASSWORD dans .env}
     ports:
-      - "127.0.0.1:${CUSTOMER_DB_PORT:-5432}:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - customer_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  event-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: event
+      POSTGRES_USER: ticketflow
+      POSTGRES_PASSWORD: ${EVENT_DB_PASSWORD:?Definir EVENT_DB_PASSWORD dans .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - event_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  booking-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: booking
+      POSTGRES_USER: ticketflow
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:?Definir BOOKING_DB_PASSWORD dans .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - booking_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 12
 
 volumes:
   customer_postgres_data:
+  event_postgres_data:
+  booking_postgres_data:

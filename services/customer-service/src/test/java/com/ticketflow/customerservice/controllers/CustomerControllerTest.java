@@ -55,8 +55,12 @@ class CustomerControllerTest {
         mockMvc.perform(delete(URI.create(location)).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get(URI.create(location)).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(get(URI.create(location))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.closedAt").isNotEmpty())
+                .andExpect(jsonPath("$.firstName").value("John"));
     }
 
     @Test

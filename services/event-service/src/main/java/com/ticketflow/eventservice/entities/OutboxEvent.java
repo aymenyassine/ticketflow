@@ -26,4 +26,16 @@ public class OutboxEvent {
         this.correlationId = correlationId;
         payload = "{\"eventId\":\"" + aggregateId + "\"}";
     }
+
+    public UUID getEventId() { return eventId; }
+    public String getEventType() { return eventType; }
+    public int getVersion() { return version; }
+    public Instant getOccurredAtUtc() { return occurredAtUtc; }
+    public UUID getAggregateId() { return aggregateId; }
+    public UUID getCorrelationId() { return correlationId; }
+    public String getPayload() { return payload; }
+
+    public void markSent(Instant at) {
+        sentAt = at;
+    }
 }

@@ -235,9 +235,9 @@ paths:
               $ref: '#/components/schemas/CategoryInput'
   /internal/v1/events/{eventId}/holds:
     post:
-      x-statut: "CIBLE - à ratifier"
+      operationId: createInventoryHold
       summary: "Réserver temporairement des places"
-      description: "Booking appelle Event avec une identité de service autorisée. La même clé et le même contenu restituent le hold initial. Une clé réutilisée avec un contenu différent ou un stock insuffisant produit un conflit."
+      description: "Le client de service booking-service utilise le scope event:inventory. Pour un même événement, la même clé et le même contenu restituent le hold initial. Une clé réutilisée avec un contenu différent ou un stock insuffisant produit un conflit."
       security:
         - bearerAuth: []
       parameters:
@@ -253,14 +253,18 @@ paths:
           schema:
             type: "string"
             minLength: 1
+            maxLength: 255
       requestBody:
         required: true
         content:
           "application/json":
             schema:
               type: "object"
-              required: ["tierId","quantity"]
+              required: ["bookingId","tierId","quantity"]
               properties:
+                bookingId:
+                  type: "string"
+                  format: "uuid"
                 tierId:
                   type: "string"
                   format: "uuid"
@@ -304,9 +308,9 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
   /internal/v1/events/{eventId}/holds/{holdId}:
     delete:
-      x-statut: "CIBLE - à ratifier"
+      operationId: releaseInventoryHold
       summary: "Libérer les places retenues"
-      description: "Compensation appelée par Booking si la sauvegarde échoue. Une libération répétée du même hold déjà libéré réussit également. Si le commit a déjà confirmé les places, la libération retourne 409 et les places restent confirmées."
+      description: "Compensation appelée par Booking si la sauvegarde échoue. Un hold déjà libéré ou expiré renvoie également 204. Après confirmation, cette opération retourne 409."
       security:
         - bearerAuth: []
       parameters:
@@ -356,7 +360,6 @@ paths:
   /internal/v1/events/{eventId}/holds/{holdId}/commit:
     post:
       operationId: commitInventoryHold
-      x-statut: "CIBLE - à ratifier"
       summary: "Confirmer les places retenues après un paiement réussi"
       description: >
         Booking appelle Event après avoir constaté le succès du paiement de la réservation.
@@ -380,18 +383,12 @@ paths:
           in: header
           required: true
           description: Clé de confirmation conservée par Booking à chaque reprise, y compris après un délai dépassé. Sa portée est le service appelant et l’opération commit.
-          schema: { type: string, minLength: 1 }
+          schema: { type: string, minLength: 1, maxLength: 255 }
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [bookingId, paymentId]
-              additionalProperties: false
-              properties:
-                bookingId: { type: string, format: uuid }
-                paymentId: { type: string, format: uuid }
+            schema: { $ref: '#/components/schemas/InventoryCommitInput' }
       responses:
         '204':
           description: Places confirmées pour cette réservation et ce paiement, ou confirmation identique déjà enregistrée. Réponse sans corps.
@@ -419,6 +416,49 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
         '500':
           description: Erreur interne. Booking peut reprendre la même requête avec la même clé.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+  /internal/v1/events/{eventId}/holds/{holdId}/reverse-commit:
+    post:
+      operationId: reverseInventoryCommit
+      summary: "Restituer les places après annulation de la confirmation"
+      description: "Booking transmet les identifiants de la réservation et du paiement de la confirmation. Une répétition identique retourne 204."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: holdId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InventoryCommitInput' }
+      responses:
+        '204':
+          description: Places restituées ou restitution identique déjà enregistrée.
+        '400':
+          description: UUID invalide ou corps non conforme.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '401':
+          description: Jeton de service absent ou invalide.
+        '403':
+          description: Service authentifié non autorisé.
+        '404':
+          description: Événement inconnu ou hold introuvable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '409':
+          description: Hold jamais confirmé ou identifiants de confirmation incompatibles.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
@@ -526,6 +566,13 @@ components:
       scheme: "bearer"
       bearerFormat: "JWT"
   schemas:
+    InventoryCommitInput:
+      type: object
+      required: [bookingId, paymentId]
+      additionalProperties: false
+      properties:
+        bookingId: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
     InventoryHold:
       type: "object"
       required: ["holdId","eventId","tierId","title","quantity","unitPrice","total","currency","expiresAt"]
@@ -552,7 +599,7 @@ components:
           minimum: 0
         currency:
           type: "string"
-          pattern: "^[A-Z]{3}$"
+          enum: ["MAD"]
         expiresAt:
           type: "string"
           format: "date-time"

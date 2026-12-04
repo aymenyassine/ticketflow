@@ -1,297 +1,259 @@
 package com.ticketflow.eventservice.service;
 
 import com.ticketflow.eventservice.dto.HoldRequest;
-import com.ticketflow.eventservice.dto.HoldResponse;
-import com.ticketflow.eventservice.entities.*;
+import com.ticketflow.eventservice.dto.InventoryCommitRequest;
+import com.ticketflow.eventservice.entities.Event;
+import com.ticketflow.eventservice.entities.EventStatus;
+import com.ticketflow.eventservice.entities.HoldStatus;
+import com.ticketflow.eventservice.entities.InventoryHold;
+import com.ticketflow.eventservice.entities.TicketTier;
 import com.ticketflow.eventservice.exceptions.BusinessRuleException;
+import com.ticketflow.eventservice.exceptions.ResourceNotFoundException;
 import com.ticketflow.eventservice.repos.EventRepo;
 import com.ticketflow.eventservice.repos.InventoryHoldRepo;
 import com.ticketflow.eventservice.repos.TicketTierRepo;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
-import org.springframework.dao.OptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
 class InventoryServiceTest {
+    private static final BigDecimal PRICE = new BigDecimal("100.00");
+    private static final String KEY = "request-key";
 
-    @Mock InventoryHoldRepo holdRepo;
-    @Mock TicketTierRepo tierRepo;
-    @Mock EventRepo eventRepo;
+    private final UUID eventId = UUID.randomUUID();
+    private final UUID tierId = UUID.randomUUID();
+    private final UUID bookingId = UUID.randomUUID();
+    private final UUID holdId = UUID.randomUUID();
+    private final UUID paymentId = UUID.randomUUID();
+    private final HoldRequest request = new HoldRequest(bookingId, tierId, 1);
+    private final InventoryCommitRequest confirmation = new InventoryCommitRequest(bookingId, paymentId);
 
-    @InjectMocks InventoryService service;
-
-    private UUID tierId;
-    private UUID eventId;
-    private UUID bookingId;
-    private TicketTier tier;
-    private Event event;
-    private HoldRequest validRequest;
-
-    @BeforeEach
-    void setUp() {
-        tierId    = UUID.randomUUID();
-        eventId   = UUID.randomUUID();
-        bookingId = UUID.randomUUID();
-
-        tier  = mock(TicketTier.class);
-        event = mock(Event.class);
-
-        when(tier.getId()).thenReturn(tierId);
-        when(tier.getCapacity()).thenReturn(10);
-        when(tier.getMaxPerOrder()).thenReturn(5);
-        when(tier.getPrice()).thenReturn(new BigDecimal("50.00"));
-        when(tier.getSalesStart()).thenReturn(Instant.now().minusSeconds(3600));
-        when(tier.getSalesEnd()).thenReturn(Instant.now().plusSeconds(3600));
-
-        when(event.getId()).thenReturn(eventId);
-        when(event.getStatus()).thenReturn(EventStatus.PUBLISHED);
-
-        validRequest = new HoldRequest(bookingId, tierId, 2, "key-001");
-    }
-
-    // ── hold nominal ────────────────────────────────────────────────────────
+    @Mock private InventoryHoldRepo holds;
+    @Mock private TicketTierRepo tiers;
+    @Mock private EventRepo events;
+    @Mock private Event event;
+    @Mock private TicketTier tier;
+    @InjectMocks private InventoryService service;
 
     @Test
-    void hold_nominal_returnsHoldResponse() {
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
-        when(holdRepo.findByTierIdAndStatusInForUpdate(eq(tierId), any())).thenReturn(List.of());
-        when(holdRepo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+    void newHoldSnapshotsThePriceTitleAndQuantity() {
+        saleWithCapacity(3, 2);
+        when(event.getTitle()).thenReturn("Concert");
+        when(tier.getPrice()).thenReturn(PRICE);
+        when(holds.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        HoldResponse response = service.hold(validRequest);
+        var result = service.hold(eventId, KEY, new HoldRequest(bookingId, tierId, 2));
 
-        assertThat(response.tierId()).isEqualTo(tierId);
-        assertThat(response.status()).isEqualTo(HoldStatus.HOLD);
-        assertThat(response.priceSnapshot()).isEqualByComparingTo("50.00");
+        assertThat(result.title()).isEqualTo("Concert");
+        assertThat(result.quantity()).isEqualTo(2);
+        assertThat(result.eventId()).isEqualTo(eventId);
+        assertThat(result.tierId()).isEqualTo(tierId);
+        assertThat(result.unitPrice()).isEqualByComparingTo("100.00");
+        assertThat(result.total()).isEqualByComparingTo("200.00");
+        assertThat(result.expiresAt()).isAfter(Instant.now().plusSeconds(890));
     }
 
-    // ── idempotence ──────────────────────────────────────────────────────────
-
     @Test
-    void hold_sameIdempotencyKey_throwsIdempotentHoldException() {
-        InventoryHold existing = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.of(existing));
+    void replayRestoresTheOriginalSnapshotEvenAfterExpiry() {
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+        InventoryHold original = holdEndingAt(Instant.now().minusSeconds(1));
+        when(holds.findAllByEventIdAndIdempotencyKey(eventId, KEY)).thenReturn(List.of(original));
 
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(InventoryService.IdempotentHoldException.class)
-                .extracting(e -> ((InventoryService.IdempotentHoldException) e).existing)
-                .isEqualTo(existing);
+        var replay = service.hold(eventId, KEY, request);
+
+        assertThat(replay.title()).isEqualTo("Initial title");
+        assertThat(replay.expiresAt()).isEqualTo(original.getExpiresAt());
+        verifyNoInteractions(tiers);
     }
 
-    // ── quantité hors maxPerOrder ────────────────────────────────────────────
-
     @Test
-    void hold_quantityExceedsMaxPerOrder_throwsBusinessRuleException() {
-        HoldRequest request = new HoldRequest(bookingId, tierId, 6, "key-002");
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-002", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
+    void rejectsKeyReuseWithDifferentQuantity() {
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+        when(holds.findAllByEventIdAndIdempotencyKey(eventId, KEY))
+                .thenReturn(List.of(holdEndingAt(Instant.now().plusSeconds(120))));
 
-        assertThatThrownBy(() -> service.hold(request))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("maxPerOrder");
+        assertThatThrownBy(() -> service.hold(eventId, KEY, new HoldRequest(bookingId, tierId, 2)))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("different data");
     }
 
-    // ── événement non publié ─────────────────────────────────────────────────
+    @Test
+    void rejectsUnknownTierOnThisEvent() {
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> service.hold(eventId, KEY, request))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
 
     @Test
-    void hold_eventNotPublished_throwsBusinessRuleException() {
+    void rejectsHoldsOnDraftEvents() {
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+        when(tiers.findByIdAndEventIdAndActiveTrue(tierId, eventId)).thenReturn(Optional.of(tier));
         when(event.getStatus()).thenReturn(EventStatus.DRAFT);
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
 
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("not published");
-    }
-
-    // ── fenêtre de vente fermée ──────────────────────────────────────────────
-
-    @Test
-    void hold_salesClosed_throwsBusinessRuleException() {
-        when(tier.getSalesEnd()).thenReturn(Instant.now().minusSeconds(60));
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
-
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Sales are closed");
-    }
-
-    // ── fenêtre pas encore ouverte ───────────────────────────────────────────
-
-    @Test
-    void hold_salesNotStarted_throwsBusinessRuleException() {
-        when(tier.getSalesStart()).thenReturn(Instant.now().plusSeconds(3600));
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
-
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Sales have not started");
-    }
-
-    // ── capacité insuffisante ────────────────────────────────────────────────
-
-    @Test
-    void hold_notEnoughCapacity_throwsBusinessRuleException() {
-        when(tier.getCapacity()).thenReturn(2);
-        InventoryHold existing = new InventoryHold(tierId, eventId, UUID.randomUUID(), "other",
-                2, BigDecimal.TEN, Instant.now().plusSeconds(900));
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
-        when(holdRepo.findByTierIdAndStatusInForUpdate(eq(tierId), any())).thenReturn(List.of(existing));
-
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("Not enough capacity");
-    }
-
-    // ── dernière place + optimistic lock ────────────────────────────────────
-
-    @Test
-    void hold_lastSeat_concurrentHold_optimisticLockThrown() {
-        when(tier.getCapacity()).thenReturn(2);
-        when(holdRepo.findByIdempotencyKeyAndTierId("key-001", tierId)).thenReturn(Optional.empty());
-        when(tierRepo.findById(tierId)).thenReturn(Optional.of(tier));
-        when(tierRepo.findEventIdByTierId(tierId)).thenReturn(Optional.of(eventId));
-        when(eventRepo.findById(eventId)).thenReturn(Optional.of(event));
-        when(holdRepo.findByTierIdAndStatusInForUpdate(eq(tierId), any())).thenReturn(List.of());
-        when(holdRepo.saveAndFlush(any())).thenThrow(new OptimisticLockingFailureException("conflict"));
-
-        assertThatThrownBy(() -> service.hold(validRequest))
-                .isInstanceOf(OptimisticLockingFailureException.class);
-    }
-
-    // ── commit ────────────────────────────────────────────────────────────────
-
-    @Test
-    void commit_holdToCommitted() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
-
-        HoldResponse response = service.commit(holdId);
-
-        assertThat(response.status()).isEqualTo(HoldStatus.COMMITTED);
+        assertThatThrownBy(() -> service.hold(eventId, KEY, request))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("not published");
     }
 
     @Test
-    void commit_alreadyCommitted_throwsIllegalState() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        hold.commit();
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
+    void rejectsHoldsBeforeSalesOpen() {
+        publishedTier();
+        when(tier.getSalesStart()).thenReturn(Instant.now().plusSeconds(120));
 
-        assertThatThrownBy(() -> service.commit(holdId))
-                .isInstanceOf(IllegalStateException.class);
-    }
-
-    // ── release ───────────────────────────────────────────────────────────────
-
-    @Test
-    void release_holdToReleased() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
-
-        HoldResponse response = service.release(holdId);
-
-        assertThat(response.status()).isEqualTo(HoldStatus.RELEASED);
+        assertThatThrownBy(() -> service.hold(eventId, KEY, request))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("not started");
     }
 
     @Test
-    void release_alreadyReleased_throwsIllegalState() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        hold.release();
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
+    void rejectsHoldsAfterSalesClose() {
+        publishedTier();
+        when(tier.getSalesEnd()).thenReturn(Instant.now().minusSeconds(120));
 
-        assertThatThrownBy(() -> service.release(holdId))
-                .isInstanceOf(IllegalStateException.class);
-    }
-
-    // ── reverseCommit ─────────────────────────────────────────────────────────
-
-    @Test
-    void reverseCommit_committedToReleased() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        hold.commit();
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
-
-        HoldResponse response = service.reverseCommit(holdId);
-
-        assertThat(response.status()).isEqualTo(HoldStatus.RELEASED);
+        assertThatThrownBy(() -> service.hold(eventId, KEY, request))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("closed");
     }
 
     @Test
-    void reverseCommit_onHold_throwsBusinessRuleException() {
-        UUID holdId = UUID.randomUUID();
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        when(holdRepo.findById(holdId)).thenReturn(Optional.of(hold));
+    void rejectsQuantityAboveOrderLimit() {
+        publishedTier();
+        when(tier.getMaxPerOrder()).thenReturn(1);
 
-        assertThatThrownBy(() -> service.reverseCommit(holdId))
-                .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("COMMITTED");
-    }
-
-    // ── expiration ────────────────────────────────────────────────────────────
-
-    @Test
-    void expire_holdToExpired() {
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().minusSeconds(1));
-
-        hold.expire();
-
-        assertThat(hold.getStatus()).isEqualTo(HoldStatus.EXPIRED);
-        assertThat(hold.getResolvedAt()).isNotNull();
+        assertThatThrownBy(() -> service.hold(eventId, KEY, new HoldRequest(bookingId, tierId, 2)))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("maxPerOrder");
     }
 
     @Test
-    void expire_onCommitted_throwsIllegalState() {
-        InventoryHold hold = new InventoryHold(tierId, eventId, bookingId, "key-001",
-                2, new BigDecimal("50.00"), Instant.now().plusSeconds(900));
-        hold.commit();
+    void rejectsHoldWhenLastSeatIsAlreadyReserved() {
+        saleWithCapacity(1, 1);
+        when(holds.reservedQuantity(eq(tierId), any())).thenReturn(1L);
 
-        assertThatThrownBy(hold::expire)
-                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.hold(eventId, KEY, request))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("capacity");
+    }
+
+    @Test
+    void commitsOnceAndReplaysForIdenticalPayment() {
+        InventoryHold hold = lockHold(Instant.now().plusSeconds(120));
+        when(holds.findHoldIdByCommitKey(KEY)).thenReturn(Optional.empty(), Optional.of(holdId));
+
+        service.commit(eventId, holdId, KEY, confirmation);
+        service.commit(eventId, holdId, KEY, confirmation);
+
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.COMMITTED);
+        assertThat(hold.getPaymentId()).isEqualTo(paymentId);
+        verify(holds).flush();
+    }
+
+    @Test
+    void rejectsExpiredHoldBeforeTheScheduledJobRuns() {
+        InventoryHold hold = lockHold(Instant.now().minusSeconds(120));
+
+        assertThatThrownBy(() -> service.commit(eventId, holdId, KEY, confirmation))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("unexpired");
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.HOLD);
+    }
+
+    @Test
+    void legacyConfirmationCanRecordItsMissingPaymentOnce() {
+        InventoryHold hold = lockHold(Instant.now().minusSeconds(120));
+        hold.commit(null, Instant.now().minusSeconds(180));
+
+        service.commit(eventId, holdId, KEY, confirmation);
+
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.COMMITTED);
+        assertThat(hold.getPaymentId()).isEqualTo(paymentId);
+        assertThatThrownBy(() -> service.commit(eventId, holdId, KEY,
+                new InventoryCommitRequest(bookingId, UUID.randomUUID())))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("different or missing payment");
+    }
+
+    @Test
+    void rejectsDifferentHoldForCommitKey() {
+        InventoryHold hold = lockHold(Instant.now().plusSeconds(120));
+        when(holds.findHoldIdByCommitKey(KEY)).thenReturn(Optional.of(UUID.randomUUID()));
+
+        assertThatThrownBy(() -> service.commit(eventId, holdId, KEY, confirmation))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("different hold");
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.HOLD);
+    }
+
+    @Test
+    void rejectsMismatchedBookingAndPayment() {
+        InventoryHold hold = lockHold(Instant.now().plusSeconds(120));
+        hold.commit(paymentId, Instant.now());
+
+        assertThatThrownBy(() -> service.commit(eventId, holdId, KEY,
+                new InventoryCommitRequest(UUID.randomUUID(), paymentId)))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("another booking");
+        assertThatThrownBy(() -> service.reverseCommit(eventId, holdId,
+                new InventoryCommitRequest(bookingId, UUID.randomUUID())))
+                .isInstanceOf(BusinessRuleException.class).hasMessageContaining("different or missing payment");
+    }
+
+    @Test
+    void repeatedReleaseIsHarmlessAndStopsCommit() {
+        InventoryHold hold = lockHold(Instant.now().plusSeconds(120));
+
+        service.release(eventId, holdId);
+        service.release(eventId, holdId);
+
+        assertThatThrownBy(() -> service.commit(eventId, holdId, KEY, confirmation))
+                .isInstanceOf(BusinessRuleException.class);
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.RELEASED);
+    }
+
+    @Test
+    void onlyReversalCanRestoreAConfirmedSeatAndReplayDoesNotRecommitIt() {
+        InventoryHold hold = lockHold(Instant.now().minusSeconds(120));
+        hold.commit(paymentId, Instant.now().minusSeconds(180));
+
+        assertThatThrownBy(() -> service.release(eventId, holdId)).isInstanceOf(BusinessRuleException.class);
+        service.reverseCommit(eventId, holdId, confirmation);
+        service.reverseCommit(eventId, holdId, confirmation);
+        service.commit(eventId, holdId, "new-confirmation-key", confirmation);
+
+        assertThat(hold.getStatus()).isEqualTo(HoldStatus.REVERSED);
+    }
+
+    private void publishedTier() {
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+        when(tiers.findByIdAndEventIdAndActiveTrue(tierId, eventId)).thenReturn(Optional.of(tier));
+        when(event.getStatus()).thenReturn(EventStatus.PUBLISHED);
+    }
+
+    private void saleWithCapacity(int capacity, int orderLimit) {
+        publishedTier();
+        when(tier.getId()).thenReturn(tierId);
+        when(tier.getMaxPerOrder()).thenReturn(orderLimit);
+        when(tier.getCapacity()).thenReturn(capacity);
+    }
+
+    private InventoryHold holdEndingAt(Instant expiry) {
+        return new InventoryHold(tierId, eventId, bookingId, KEY, 1, "Initial title", PRICE,
+                expiry.minus(15, ChronoUnit.MINUTES), expiry);
+    }
+
+    private InventoryHold lockHold(Instant expiry) {
+        InventoryHold hold = holdEndingAt(expiry);
+        when(events.findForInventory(eventId)).thenReturn(Optional.of(event));
+        when(holds.findForUpdate(eventId, holdId)).thenReturn(Optional.of(hold));
+        return hold;
     }
 }

@@ -13,6 +13,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EventRepo extends JpaRepository<Event, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Event e where e.id = :id")
+    Optional<Event> findForInventory(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select e from Event e where e.catalogueVenue.id = :venueId and e.status = PUBLISHED
             and e.id <> :id and e.startsAt < :end and e.endsAt > :start

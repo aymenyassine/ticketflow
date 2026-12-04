@@ -4,5 +4,6 @@ public enum HoldStatus {
     HOLD,
     COMMITTED,
     RELEASED,
-    EXPIRED
+    EXPIRED,
+    REVERSED
 }

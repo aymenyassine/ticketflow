@@ -8,6 +8,9 @@ node_modules/
 # Separate Git repository used by Config Server
 /config-repo/
 
+# Local config server override (machine-specific)
+**/application-default.yaml
+
 # IntelliJ
 .idea/
 *.iml
@@ -20,6 +23,22 @@ docs/
 # Logs & env
 *.log
 .env
+.env.*
+!.env.example
 
-# Local config server override (machine-specific)
-**/application-default.yaml
+# Documentation and test files kept locally
+*.md
+**/src/test/
+/tests/
+*.http
+/tester_*.py
+/test-*.sh
+__pycache__/
+*.py[cod]
+
+# Local database files and backups
+*.mv.db
+*.trace.db
+*.sql.gz
+/*.sql
+/*-backup.*/

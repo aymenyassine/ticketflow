@@ -5,6 +5,7 @@ import com.ticketflow.eventservice.entities.InventoryHold;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
@@ -14,13 +15,25 @@ import java.util.UUID;
 
 public interface InventoryHoldRepo extends JpaRepository<InventoryHold, UUID> {
 
-    Optional<InventoryHold> findByIdempotencyKeyAndTierId(String idempotencyKey, UUID tierId);
+    List<InventoryHold> findAllByEventIdAndIdempotencyKey(UUID eventId, String idempotencyKey);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select h from InventoryHold h where h.tierId = :tierId and h.status in :statuses")
-    List<InventoryHold> findByTierIdAndStatusInForUpdate(UUID tierId, List<HoldStatus> statuses);
+    @Query("select h from InventoryHold h where h.id = :holdId and h.eventId = :eventId")
+    Optional<InventoryHold> findForUpdate(UUID eventId, UUID holdId);
 
-    List<InventoryHold> findByTierIdAndStatusAndExpiresAtBefore(UUID tierId, HoldStatus status, Instant threshold);
+    @Query("select h.id from InventoryHold h join h.commitKeys k where k = :key")
+    Optional<UUID> findHoldIdByCommitKey(String key);
 
-    List<InventoryHold> findByStatusAndExpiresAtBefore(HoldStatus status, Instant threshold);
+    @Query("""
+            select coalesce(sum(h.quantity), 0) from InventoryHold h where h.tierId = :tierId
+            and (h.status = COMMITTED or (h.status = HOLD and h.expiresAt > :now))
+            """)
+    long reservedQuantity(UUID tierId, Instant now);
+
+    @Modifying
+    @Query("""
+            update InventoryHold h set h.status = EXPIRED, h.resolvedAt = :now, h.version = h.version + 1
+            where h.status = HOLD and h.expiresAt <= :now
+            """)
+    int expirePending(Instant now);
 }

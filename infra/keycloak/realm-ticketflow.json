@@ -77,6 +77,28 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "booking-service",
+      "name": "TicketFlow Booking service",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["event:inventory"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "TicketFlow subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "clientScopes": [
@@ -86,6 +108,25 @@
       "attributes": {
         "include.in.token.scope": "true"
       }
+    },
+    {
+      "name": "event:inventory",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "ticketflow-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ticketflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
   ]
 }

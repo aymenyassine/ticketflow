@@ -2,45 +2,53 @@ package com.ticketflow.eventservice.controllers;
 
 import com.ticketflow.eventservice.dto.HoldRequest;
 import com.ticketflow.eventservice.dto.HoldResponse;
+import com.ticketflow.eventservice.dto.InventoryCommitRequest;
 import com.ticketflow.eventservice.service.InventoryService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/internal/v1/inventory")
+@RequestMapping(EventInternalController.HOLDS)
 public class EventInternalController {
 
+    public static final String HOLDS = "/internal/v1/events/{eventId}/holds";
     private final InventoryService inventory;
 
     public EventInternalController(InventoryService inventory) {
         this.inventory = inventory;
     }
 
-    @PostMapping("/hold")
+    @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public HoldResponse hold(@Valid @RequestBody HoldRequest request) {
-        try {
-            return inventory.hold(request);
-        } catch (InventoryService.IdempotentHoldException ex) {
-            return HoldResponse.from(ex.existing);
-        }
+    public HoldResponse hold(@PathVariable UUID eventId,
+                             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String key,
+                             @Valid @RequestBody HoldRequest request) {
+        return inventory.hold(eventId, key, request);
     }
 
     @PostMapping("/{holdId}/commit")
-    public HoldResponse commit(@PathVariable UUID holdId) {
-        return inventory.commit(holdId);
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void commit(@PathVariable UUID eventId, @PathVariable UUID holdId,
+                       @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String key,
+                       @Valid @RequestBody InventoryCommitRequest request) {
+        inventory.commit(eventId, holdId, key, request);
     }
 
-    @PostMapping("/{holdId}/release")
-    public HoldResponse release(@PathVariable UUID holdId) {
-        return inventory.release(holdId);
+    @DeleteMapping("/{holdId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void release(@PathVariable UUID eventId, @PathVariable UUID holdId) {
+        inventory.release(eventId, holdId);
     }
 
     @PostMapping("/{holdId}/reverse-commit")
-    public HoldResponse reverseCommit(@PathVariable UUID holdId) {
-        return inventory.reverseCommit(holdId);
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reverseCommit(@PathVariable UUID eventId, @PathVariable UUID holdId,
+                              @Valid @RequestBody InventoryCommitRequest request) {
+        inventory.reverseCommit(eventId, holdId, request);
     }
 }

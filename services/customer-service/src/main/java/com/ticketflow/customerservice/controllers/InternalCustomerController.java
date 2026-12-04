@@ -3,6 +3,7 @@ package com.ticketflow.customerservice.controllers;
 import com.ticketflow.customerservice.dto.CustomerEligibilityResponse;
 import com.ticketflow.customerservice.dto.NotificationRecipientResponse;
 import com.ticketflow.customerservice.entities.NotificationPurpose;
+import com.ticketflow.customerservice.entities.NotificationChannel;
 import com.ticketflow.customerservice.service.CustomerService;
 import jakarta.validation.constraints.Positive;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,8 +35,9 @@ public class InternalCustomerController {
 
     @GetMapping("/{id}/notification-recipient")
     NotificationRecipientResponse recipient(@PathVariable @Positive Long id,
-            @RequestParam NotificationPurpose purpose) {
-        return customers.notificationRecipient(id, purpose);
+            @RequestParam NotificationPurpose purpose,
+            @RequestParam(defaultValue = "EMAIL") NotificationChannel channel) {
+        return customers.notificationRecipient(id, purpose, channel);
     }
 
     record CustomerIdentity(Long id) {}

@@ -10,12 +10,15 @@ public record CustomerResponse(
         String lastName,
         String email,
         String phone,
+        String displayName,
         Instant createdAt,
         CustomerStatus status,
-        Instant closedAt) {
+        Instant closedAt,
+        Instant anonymizedAt) {
 
     public static CustomerResponse from(Customer c) {
         return new CustomerResponse(c.getId(), c.getFirstName(), c.getLastName(),
-                c.getEmail(), c.getPhone(), c.getCreatedAt(), c.getStatus(), c.getClosedAt());
+                c.getEmail(), c.getPhone(), c.getDisplayName(), c.getCreatedAt(),
+                c.getStatus(), c.getClosedAt(), c.getAnonymizedAt());
     }
 }

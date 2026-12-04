@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.authorization.AuthorizationManagers;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -18,6 +20,10 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/customers/*/obligations").access(
+                            AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
+                                    AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_customer:self"))))
                     .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("CLIENT")
                     .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(TicketFlowJwt.converter())))

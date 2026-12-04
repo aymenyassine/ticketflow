@@ -20,3 +20,22 @@ docs/
 # Logs & env
 *.log
 .env
+.env.*
+!.env.example
+
+# Documentation and test files kept locally
+*.md
+**/src/test/
+/tests/
+*.http
+/tester_*.py
+/test-*.sh
+__pycache__/
+*.py[cod]
+
+# Local database files and backups
+*.mv.db
+*.trace.db
+*.sql.gz
+/*.sql
+/*-backup.*/

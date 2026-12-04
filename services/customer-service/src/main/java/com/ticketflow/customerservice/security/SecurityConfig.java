@@ -33,6 +33,9 @@ public class SecurityConfig {
                                     (authentication, context) -> new AuthorizationDecision(
                                             authentication.get().getPrincipal() instanceof Jwt jwt
                                             && notificationClientId.equals(jwt.getClaimAsString("azp")))))
+                    .requestMatchers(HttpMethod.DELETE, "/api/v1/customers/me").access(
+                            AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),
+                                    AuthorityAuthorizationManager.hasAuthority("SCOPE_customer:self")))
                     .requestMatchers("/api/v1/customers/me", "/api/v1/customers/me/preferences").hasRole("CLIENT")
                     .requestMatchers("/api/v1/customers", "/api/v1/customers/**", "/api/config/message").hasRole("ADMIN")
                     .anyRequest().denyAll())

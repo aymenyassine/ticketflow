@@ -20,6 +20,28 @@ x-inventaire:
 security:
   - bearerAuth: []
 paths:
+  /internal/v1/bookings/customers/{customerId}/obligations:
+    get:
+      summary: Vérifier les obligations avant fermeture du compte
+      description: "Réservé au flux Customer avec identité déléguée. Un CLIENT avec le scope customer:self ne peut vérifier que son propre compte. ADMIN peut vérifier un autre compte."
+      parameters:
+        - in: path
+          name: customerId
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: Indique si une réservation est en attente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active]
+                properties:
+                  active: {type: boolean}
+        "401": {description: Authentification requise}
+        "403": {description: Accès interdit}
+        "404": {description: Profil introuvable ou inaccessible}
   /internal/v1/bookings/{bookingId}/payment-context:
     get:
       x-statut: "CIBLE - à ratifier"

@@ -8,7 +8,6 @@ security:
 paths:
   /internal/v1/customers/{customerId}/notification-recipient:
     get:
-      x-statut: "CIBLE - à ratifier"
       summary: "Résoudre le destinataire autorisé"
       description: "Accès interservices avec permission de notification. Customer vérifie l’autorisation de remise pour cette finalité avant de retourner l’adresse minimale. Un refus de remise retourne 403."
       parameters:
@@ -19,18 +18,37 @@ paths:
             type: "integer"
             minimum: 1
             format: "int64"
+        - in: query
+          name: purpose
+          required: true
+          schema:
+            type: string
+            enum: [TRANSACTIONAL, INFORMATIONAL]
+        - in: query
+          name: channel
+          schema:
+            type: string
+            enum: [EMAIL, TELEGRAM, IN_APP]
+            default: EMAIL
       responses:
         "200":
           description: "Résultat de l’opération."
           content:
             "application/json":
               schema:
-                type: "object"
-                required: ["email"]
-                properties:
-                  email:
-                    type: "string"
-                    format: "email"
+                oneOf:
+                  - type: object
+                    required: [email]
+                    properties:
+                      email: {type: string, format: email}
+                  - type: object
+                    required: [telegramRecipient]
+                    properties:
+                      telegramRecipient: {type: string}
+                  - type: object
+                    required: [customerId]
+                    properties:
+                      customerId: {type: integer, format: int64}
         "400":
           description: "Paramètres ou corps invalides."
           content:
@@ -141,6 +159,78 @@ paths:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+    patch:
+      summary: Modifier uniquement les champs fournis du profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: {type: string, minLength: 1, maxLength: 255}
+                lastName: {type: string, minLength: 1, maxLength: 255}
+                email: {type: string, format: email, maxLength: 255}
+                phone: {type: string, maxLength: 50, description: "Une chaîne vide efface le téléphone."}
+                displayName: {type: string, minLength: 1, maxLength: 255}
+      responses:
+        "200":
+          description: Profil mis à jour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+        "400": {description: Requête invalide}
+        "401": {description: Authentification requise}
+        "403": {description: Accès interdit}
+        "404": {description: Profil introuvable}
+        "409": {description: Conflit métier}
+    delete:
+      summary: Demander la fermeture de mon profil
+      description: "Le rôle CLIENT et le scope customer:self sont requis. Une fermeture déjà effectuée retourne aussi 204."
+      responses:
+        "204": {description: Profil fermé}
+        "401": {description: Authentification requise}
+        "403": {description: Accès interdit}
+        "404": {description: Profil introuvable}
+        "409": {description: Obligations Booking actives}
+        "503": {description: Contrôle Booking indisponible ou politique de rétention non configurée}
+  /api/v1/customers/me/preferences:
+    get:
+      summary: Consulter mes préférences
+      responses: &preferencesResponses
+        "200":
+          description: Préférences effectives
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreferencesResponse"
+        "400": {description: Requête invalide}
+        "401": {description: Authentification requise}
+        "403": {description: Accès interdit}
+        "404": {description: Profil introuvable}
+        "409": {description: Profil fermé}
+    put:
+      summary: Modifier les préférences historiques et les canaux fournis
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PreferencesPatch"
+                - type: object
+                  required: [locale, transactionalEmails, informationalEmails]
+      responses: *preferencesResponses
+    patch:
+      summary: Modifier uniquement les préférences fournies
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreferencesPatch"
+      responses: *preferencesResponses
   /internal/v1/customers/me:
     get:
       summary: "Résoudre mon identité interne"
@@ -170,8 +260,7 @@ paths:
   /internal/v1/customers/me/eligibility:
     get:
       summary: "Vérifier mon éligibilité"
-      x-statut: "CIBLE - à ratifier"
-      description: "CIBLE - à ratifier. Réservé aux appels interservices avec identité déléguée."
+      description: "Réservé aux appels interservices avec rôle CLIENT et scope customer:self."
       responses:
         "200":
           description: "Décision d’éligibilité"
@@ -237,12 +326,48 @@ components:
         email:
           type: "string"
           format: "email"
+          nullable: true
         phone:
           type: "string"
           nullable: true
         createdAt:
           type: "string"
           format: "date-time"
+        displayName:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, CLOSED]
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+        anonymizedAt:
+          type: string
+          format: date-time
+          nullable: true
+    PreferencesPatch:
+      type: object
+      properties:
+        locale: {type: string, enum: [fr, en, ar]}
+        transactionalEmails: {type: boolean}
+        informationalEmails: {type: boolean}
+        channels:
+          type: object
+          properties:
+            EMAIL: {type: boolean}
+            TELEGRAM: {type: boolean}
+            IN_APP: {type: boolean}
+          additionalProperties: false
+    PreferencesResponse:
+      allOf:
+        - $ref: "#/components/schemas/PreferencesPatch"
+        - type: object
+          required: [locale, transactionalEmails, informationalEmails, channels]
+          properties:
+            channels:
+              type: object
+              required: [EMAIL, TELEGRAM, IN_APP]
     ProblemDetail:
       type: "object"
       required: ["status"]

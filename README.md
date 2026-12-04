@@ -60,7 +60,7 @@ To follow a lesson, check out its tag: `git checkout step-01-customer-service`.
 ## Tech stack
 
 Java 21 · Spring Boot 4 · Spring Cloud 2025.1 · Resilience4J · Apache Kafka ·
-PostgreSQL · Docker / Docker Compose · Spring AI (later)
+MySQL · Docker / Docker Compose · Spring AI (later)
 
 ## Repository structure
 
@@ -113,6 +113,7 @@ and ADMIN. To inspect Kafka visually, start the optional UI at
 Named volumes preserve service data between runs. Keycloak imports the realm
 and creates the bootstrap administrator on initial setup. To start MySQL alone,
 use `docker compose -f infra/docker-compose.yml up -d mysql`.
+
 ## TF-009 — Customer profiles and preferences
 
 Customer Service manages the business profile associated with a Keycloak
@@ -132,10 +133,10 @@ The following paths are accessed through the gateway:
 |---|---|---|
 | POST | `/customer-service/api/v1/customers/me` | Create the authenticated user's profile |
 | GET | `/customer-service/api/v1/customers/me` | Read their profile |
-| PUT | `/customer-service/api/v1/customers/me` | Update their profile |
+| PATCH / PUT | `/customer-service/api/v1/customers/me` | Update their profile |
 | GET | `/customer-service/api/v1/customers/me/preferences` | Read notification and language preferences |
-| PUT | `/customer-service/api/v1/customers/me/preferences` | Update preferences |
-| DELETE | `/customer-service/api/v1/customers/me` | Close the account logically |
+| PATCH / PUT | `/customer-service/api/v1/customers/me/preferences` | Update preferences |
+| DELETE | `/customer-service/api/v1/customers/me` | Request account closure |
 
 Supported preference fields:
 
@@ -143,8 +144,10 @@ Supported preference fields:
 {
   "locale": "fr",
   "transactionalEmails": true,
-  "informationalEmails": false
+  "informationalEmails": false,
+  "channels": {"EMAIL": true, "TELEGRAM": false, "IN_APP": true}
 }
+```
 
 ## TF-010 access rules
 

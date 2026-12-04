@@ -21,7 +21,7 @@ public class GatewaySecurity {
             @Value("${ticketflow.web-origin:http://localhost:4200}") String webOrigin) {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(webOrigin));
-        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-ID"));
         var origins = new UrlBasedCorsConfigurationSource();
         origins.registerCorsConfiguration("/**", cors);

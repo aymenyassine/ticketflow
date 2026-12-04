@@ -2,6 +2,9 @@ package com.ticketflow.customerservice.repos;
 
 import com.ticketflow.customerservice.entities.Customer;
 import java.util.Optional;
+import java.util.List;
+import java.time.Instant;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
@@ -25,4 +28,8 @@ public interface CustomerRepo extends JpaRepository<Customer, Long> {
     boolean existsByKeycloakSubject(String subject);
 
     boolean existsByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Customer> findByStatusAndAnonymizedAtIsNullAndClosedAtLessThanEqualOrderByClosedAt(
+            com.ticketflow.customerservice.entities.CustomerStatus status, Instant cutoff, Pageable page);
 }

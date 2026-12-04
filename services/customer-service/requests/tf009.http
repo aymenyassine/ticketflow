@@ -26,12 +26,12 @@ Content-Type: application/json
 GET {{customerUrl}}/api/v1/customers/me/preferences
 Authorization: Bearer {{accessToken}}
 
-### Remplacer ses préférences (200)
-PUT {{customerUrl}}/api/v1/customers/me/preferences
+### Modifier les préférences de canal (200)
+PATCH {{customerUrl}}/api/v1/customers/me/preferences
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
-{"locale":"fr","transactionalEmails":true,"informationalEmails":false}
+{"locale":"fr","channels":{"EMAIL":true,"TELEGRAM":false,"IN_APP":true}}
 
 ### Éligibilité (200, bookingAllowed=true) — scope customer:self requis
 GET {{customerUrl}}/internal/v1/customers/me/eligibility
@@ -45,7 +45,7 @@ Authorization: Bearer {{notificationToken}}
 GET {{customerUrl}}/internal/v1/customers/{{customerId}}/notification-recipient?purpose=INFORMATIONAL
 Authorization: Bearer {{notificationToken}}
 
-### Fermer son profil (204) — utiliser un utilisateur de démonstration
+### Fermer son profil (204) — compte de démonstration, politique configurée, aucune réservation en attente
 DELETE {{customerUrl}}/api/v1/customers/me
 Authorization: Bearer {{accessToken}}
 

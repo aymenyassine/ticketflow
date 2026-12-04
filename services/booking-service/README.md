@@ -52,8 +52,7 @@ l'infrastructure, Config Server, Eureka, Customer et Event avant Booking.
 ./mvnw -pl services/booking-service spring-boot:run
 ```
 
-Le profil PostgreSQL ajouté dans TF-009 concerne Customer. Il ne change pas la base
-Booking. Tests autonomes sur H2 avec clients distants simulés :
+Les tests autonomes utilisent H2 et des clients distants simulés.
 
 ```sh
 ./mvnw -pl services/booking-service -am test

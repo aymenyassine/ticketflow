@@ -57,6 +57,11 @@ public class BookingService {
     public BookingResponse get(UUID id, Long ownerId) { return BookingResponse.from(find(id, ownerId)); }
 
     @Transactional(readOnly = true)
+    public boolean hasActiveObligations(Long customerId) {
+        return bookings.existsByCustomerIdAndStatus(customerId, BookingStatus.PENDING);
+    }
+
+    @Transactional(readOnly = true)
     public List<BookingResponse> getByCustomer(Long customerId, Long ownerId) {
         if (!ownerId.equals(customerId)) throw new ResourceNotFoundException("Customer", customerId);
         return bookings.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()

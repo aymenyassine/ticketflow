@@ -10,8 +10,9 @@ import com.ticketflow.eventservice.entities.EventStatus;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
-public interface EventRepo extends JpaRepository<Event, UUID> {
+public interface EventRepo extends JpaRepository<Event, UUID>, JpaSpecificationExecutor<Event> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Event e where e.id = :id")
     Optional<Event> findForInventory(UUID id);
@@ -25,6 +26,4 @@ public interface EventRepo extends JpaRepository<Event, UUID> {
 
     Optional<Event> findByIdAndOrganizerSubject(UUID id, String subject);
     List<Event> findByOrganizerSubjectOrderByStartsAtAsc(String subject);
-    List<Event> findByStatusOrderByStartsAtAsc(EventStatus status);
-    List<Event> findByStatusAndVenueIgnoreCaseOrderByStartsAtAsc(EventStatus status, String venue);
 }

@@ -1,0 +1,4111 @@
+{
+  "info": {
+    "name": "TicketFlow — main",
+    "description": "TicketFlow main (ee4d701) et ticketflow-config main (8dd11e1). Démarrer les services locaux et MySQL. Lancer la collection pour les tests en régime normal, ou choisir un dossier autonome. Les dossiers OpenFeign et Resilience4j appellent Booking directement. Les phases manuelles Resilience4j sont ignorées tant que resilience_phase vaut off. Utiliser une base de développement. Les scénarios utilisent des données synthétiques. Les réservations annulées et les événements fermés restent en base.",
+    "schema": "https://schema.postman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "gateway_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "config_url",
+      "value": "http://localhost:8888",
+      "type": "string"
+    },
+    {
+      "key": "eureka_url",
+      "value": "http://localhost:8761",
+      "type": "string"
+    },
+    {
+      "key": "customer_url",
+      "value": "http://localhost:8081",
+      "type": "string"
+    },
+    {
+      "key": "customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "event_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "replacement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "customer_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "event_title",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "event_start",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "event_url",
+      "value": "http://localhost:8083",
+      "type": "string"
+    },
+    {
+      "key": "booking_url",
+      "value": "http://localhost:8084",
+      "type": "string"
+    },
+    {
+      "key": "resilience_phase",
+      "value": "off",
+      "type": "string"
+    },
+    {
+      "key": "resilience_first_failure_ms",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_customer_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_event_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_event_title",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_event_start",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direct_replacement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_customer_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_event_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_event_title",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_event_start",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "feign_replacement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_customer_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_event_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_event_title",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_event_start",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_booking_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "res_replacement_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Config Server",
+      "description": "Lit les paramètres par application et rafraîchit Customer. Le service Customer doit tourner pour les trois dernières requêtes.",
+      "item": [
+        {
+          "name": "Santé de Config Server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Service disponible\", () => { pm.expect(pm.response.json().status).to.eql(\"UP\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/actuator/health"
+          }
+        },
+        {
+          "name": "Configuration de api-gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(data.name).to.eql(\"api-gateway\");",
+                  "        pm.expect(data.propertySources.some(source => source.name.includes(\"api-gateway.yml\"))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/api-gateway/default/main"
+          }
+        },
+        {
+          "name": "Configuration de customer-service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(data.name).to.eql(\"customer-service\");",
+                  "        pm.expect(data.propertySources.some(source => source.name.includes(\"customer-service.yml\"))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/customer-service/default/main"
+          }
+        },
+        {
+          "name": "Configuration de event-service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(data.name).to.eql(\"event-service\");",
+                  "        pm.expect(data.propertySources.some(source => source.name.includes(\"event-service.yml\"))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/event-service/default/main"
+          }
+        },
+        {
+          "name": "Configuration de booking-service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(data.name).to.eql(\"booking-service\");",
+                  "        pm.expect(data.propertySources.some(source => source.name.includes(\"booking-service.yml\"))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/booking-service/default/main"
+          }
+        },
+        {
+          "name": "Réglages effectifs pour Feign et Resilience4j",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const props = Object.assign({}, ...pm.response.json().propertySources.slice().reverse().map(source => source.source));",
+                  "    const breaker = \"resilience4j.circuitbreaker.instances.EventCatalogueFeignClientgetPublishedUUID.\";",
+                  "    const limiter = \"resilience4j.timelimiter.instances.EventCatalogueFeignClientgetPublishedUUID.\";",
+                  "    pm.test(\"Feign a un délai de connexion et de lecture\", () => { pm.expect(Number(props[\"spring.cloud.openfeign.client.config.default.connect-timeout\"])).to.eql(2000); pm.expect(Number(props[\"spring.cloud.openfeign.client.config.default.read-timeout\"])).to.eql(3000); });",
+                  "    pm.test(\"Le circuit breaker est activé pour Feign\", () => { pm.expect(String(props[\"spring.cloud.openfeign.circuitbreaker.enabled\"])).to.eql(\"true\"); pm.expect(Number(props[breaker + \"minimumNumberOfCalls\"])).to.eql(5); pm.expect(Number(props[breaker + \"failureRateThreshold\"])).to.eql(50); pm.expect(String(props[breaker + \"waitDurationInOpenState\"])).to.eql(\"10s\"); pm.expect(String(props[limiter + \"timeoutDuration\"])).to.eql(\"4s\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{config_url}}/booking-service/default/main"
+          }
+        },
+        {
+          "name": "Lire le message fourni par Config Server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().message).to.be.a(\"string\").and.not.empty;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/api/config/message"
+          }
+        },
+        {
+          "name": "Rafraîchir la configuration de Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json()).to.be.an(\"array\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{customer_url}}/actuator/refresh",
+            "description": "Pour voir un changement, modifier ticketflow.message dans le dépôt Git lu par Config Server avant cette requête."
+          }
+        },
+        {
+          "name": "Relire le message de Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().message).to.be.a(\"string\").and.not.empty;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/api/config/message"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Eureka",
+      "description": "Toutes les applications doivent être démarrées et enregistrées.",
+      "item": [
+        {
+          "name": "Services enregistrés dans Eureka",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const registered = pm.response.json().applications.application;",
+                  "        const available = registered.filter(app => [].concat(app.instance || []).some(instance => instance.status === \"UP\")).map(app => app.name);",
+                  "        pm.expect(available).to.include.members([\"API-GATEWAY\", \"CUSTOMER-SERVICE\", \"EVENT-SERVICE\", \"BOOKING-SERVICE\"]);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{eureka_url}}/eureka/apps"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · API Gateway",
+      "description": "Vérifie les routes et le routage via le nom de service Eureka.",
+      "item": [
+        {
+          "name": "Santé de la Gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Service disponible\", () => { pm.expect(pm.response.json().status).to.eql(\"UP\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/actuator/health"
+          }
+        },
+        {
+          "name": "Routes de la Gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        const ids = pm.response.json().map(route => route.route_id);",
+                  "        pm.expect(ids).to.include.members([\"customer-service\", \"event-service\", \"booking-service\"]);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/actuator/gateway/routes"
+          }
+        },
+        {
+          "name": "Instance Customer servie via la Gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.headers.get(\"X-Served-By\")).to.eql(\"api-gateway\");",
+                  "        pm.expect(pm.response.json().service).to.eql(\"customer-service\");",
+                  "        pm.expect(Number(pm.response.json().port)).to.be.greaterThan(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers/instance"
+          }
+        },
+        {
+          "name": "Catalogue Event via la Gateway",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Le catalogue est une liste\", () => { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/events"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Customer Service",
+      "description": "CRUD et e-mail unique directement sur Customer. Crée puis supprime son propre client synthétique.",
+      "item": [
+        {
+          "name": "Santé de Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Service disponible\", () => { pm.expect(pm.response.json().status).to.eql(\"UP\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/actuator/health"
+          }
+        },
+        {
+          "name": "Créer un client de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const run = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "[\"direct_customer_id\", \"direct_event_id\", \"direct_booking_id\", \"direct_replacement_id\"].forEach(key => pm.collectionVariables.unset(key));",
+                  "pm.collectionVariables.set(\"direct_customer_email\", \"ticketflow-\" + run + \"@example.test\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"direct_customer_email\"));",
+                  "        pm.expect(pm.response.json().id).to.be.a(\"number\");",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"direct_customer_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{customer_url}}/api/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{direct_customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Lire le client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"direct_customer_id\")));",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/api/v1/customers/{{direct_customer_id}}"
+          }
+        },
+        {
+          "name": "Lister les clients",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"direct_customer_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/api/v1/customers"
+          }
+        },
+        {
+          "name": "Modifier le client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_id\", \"direct_customer_email\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"direct_customer_id\")));",
+                  "        pm.expect(pm.response.json().lastName).to.eql(\"Postman modifié\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{customer_url}}/api/v1/customers/{{direct_customer_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman modifié\",\n  \"email\": \"{{direct_customer_email}}\",\n  \"phone\": \"+212600000001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Refuser l’adresse e-mail en double",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_email\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{customer_url}}/api/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{direct_customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Supprimer le client de ce scénario",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{customer_url}}/api/v1/customers/{{direct_customer_id}}",
+            "description": "Exécuter uniquement avec les données générées par ce scénario local."
+          }
+        },
+        {
+          "name": "Vérifier la suppression du client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{customer_url}}/api/v1/customers/{{direct_customer_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Event Service",
+      "description": "Teste directement le brouillon, l’administration, la publication, la visibilité publique et la fermeture.",
+      "item": [
+        {
+          "name": "Créer un événement brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"direct_event_id\");",
+                  "pm.collectionVariables.set(\"direct_event_title\", \"TicketFlow Postman \" + pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "pm.collectionVariables.set(\"direct_event_start\", new Date(Date.now() + 7 * 86400000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().capacity).to.eql(3);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"direct_event_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{event_url}}/api/v1/admin/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{direct_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{direct_event_start}}\",\n  \"price\": 100,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Lire le brouillon côté administration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"direct_event_id\")));",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events/{{direct_event_id}}"
+          }
+        },
+        {
+          "name": "Lister les événements côté administration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"direct_event_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events"
+          }
+        },
+        {
+          "name": "Refuser la lecture publique du brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/events/{{direct_event_id}}"
+          }
+        },
+        {
+          "name": "Modifier le prix du brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\", \"direct_event_title\", \"direct_event_start\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().price).to.eql(125);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{event_url}}/api/v1/admin/events/{{direct_event_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{direct_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{direct_event_start}}\",\n  \"price\": 125,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Publier l’événement",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events/{{direct_event_id}}/publish"
+          }
+        },
+        {
+          "name": "Lire l’événement publié",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"direct_event_id\")));",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/events/{{direct_event_id}}"
+          }
+        },
+        {
+          "name": "Filtrer le catalogue public par lieu",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"direct_event_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/events?venue=Tetouan"
+          }
+        },
+        {
+          "name": "Fermer l’événement de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CLOSED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events/{{direct_event_id}}/close"
+          }
+        },
+        {
+          "name": "Refuser la lecture publique après fermeture",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"direct_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{event_url}}/api/v1/events/{{direct_event_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 · Booking Service via Gateway",
+      "description": "Scénario autonome. Crée ses propres données, vérifie le prix, le stock, la lecture et l’annulation.",
+      "item": [
+        {
+          "name": "01 · Créer un client de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const run = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "[\"customer_id\", \"event_id\", \"booking_id\", \"replacement_id\"].forEach(key => pm.collectionVariables.unset(key));",
+                  "pm.collectionVariables.set(\"customer_email\", \"ticketflow-\" + run + \"@example.test\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"customer_email\"));",
+                  "        pm.expect(pm.response.json().id).to.be.a(\"number\");",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"customer_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02 · Lire le client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"customer_id\")));",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers/{{customer_id}}"
+          }
+        },
+        {
+          "name": "03 · Lister les clients",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"customer_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers"
+          }
+        },
+        {
+          "name": "04 · Modifier le client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"customer_email\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"customer_id\")));",
+                  "        pm.expect(pm.response.json().lastName).to.eql(\"Postman modifié\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers/{{customer_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman modifié\",\n  \"email\": \"{{customer_email}}\",\n  \"phone\": \"+212600000001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "05 · Refuser l’adresse e-mail en double",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_email\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "06 · Créer un événement brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"event_id\");",
+                  "pm.collectionVariables.set(\"event_title\", \"TicketFlow Postman \" + pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "pm.collectionVariables.set(\"event_start\", new Date(Date.now() + 7 * 86400000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().capacity).to.eql(3);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"event_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{event_start}}\",\n  \"price\": 100,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "07 · Lire le brouillon côté administration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"event_id\")));",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events/{{event_id}}"
+          }
+        },
+        {
+          "name": "08 · Lister les événements côté administration",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"event_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events"
+          }
+        },
+        {
+          "name": "09 · Refuser la lecture publique du brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/events/{{event_id}}"
+          }
+        },
+        {
+          "name": "10 · Modifier le prix du brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\", \"event_title\", \"event_start\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().price).to.eql(125);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events/{{event_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{event_start}}\",\n  \"price\": 125,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "11 · Publier l’événement",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events/{{event_id}}/publish"
+          }
+        },
+        {
+          "name": "12 · Lire l’événement publié",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"event_id\")));",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/events/{{event_id}}"
+          }
+        },
+        {
+          "name": "13 · Filtrer le catalogue public par lieu",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"event_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/events?venue=Tetouan"
+          }
+        },
+        {
+          "name": "14 · Réserver deux places au prix du catalogue",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"booking_id\");",
+                  "const missing = [\"customer_id\", \"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(String(data.customerId)).to.eql(String(pm.collectionVariables.get(\"customer_id\")));",
+                  "        pm.expect(data.eventId).to.eql(pm.collectionVariables.get(\"event_id\"));",
+                  "        pm.expect(data.quantity).to.eql(2);",
+                  "        pm.expect(data.unitPrice).to.eql(125);",
+                  "        pm.expect(data.totalPrice).to.eql(250);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"booking_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customer_id}},\n  \"eventId\": \"{{event_id}}\",\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "15 · Lire la réservation",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(String(pm.response.json().id)).to.eql(String(pm.collectionVariables.get(\"booking_id\")));",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings/{{booking_id}}"
+          }
+        },
+        {
+          "name": "16 · Lister les réservations du client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().some(row => String(row.id) === String(pm.collectionVariables.get(\"booking_id\")))).to.eql(true);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings/customer/{{customer_id}}"
+          }
+        },
+        {
+          "name": "17 · Refuser une quantité invalide",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customer_id}},\n  \"eventId\": \"{{event_id}}\",\n  \"quantity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "18 · Refuser deux places quand il n’en reste qu’une",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"event_id\", \"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customer_id}},\n  \"eventId\": \"{{event_id}}\",\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "19 · Annuler et libérer deux places",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings/{{booking_id}}/cancel"
+          }
+        },
+        {
+          "name": "20 · Répéter l’annulation",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings/{{booking_id}}/cancel"
+          }
+        },
+        {
+          "name": "21 · Réserver les trois places redevenues disponibles",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"replacement_id\");",
+                  "const missing = [\"customer_id\", \"event_id\", \"booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                  "        pm.expect(pm.response.json().quantity).to.eql(3);",
+                  "        pm.expect(pm.response.json().totalPrice).to.eql(375);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"replacement_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customer_id}},\n  \"eventId\": \"{{event_id}}\",\n  \"quantity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "22 · Annuler la deuxième réservation",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings/{{replacement_id}}/cancel"
+          }
+        },
+        {
+          "name": "23 · Fermer l’événement de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\", \"replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CLOSED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/admin/events/{{event_id}}/close"
+          }
+        },
+        {
+          "name": "24 · Refuser la lecture publique après fermeture",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/event-service/api/v1/events/{{event_id}}"
+          }
+        },
+        {
+          "name": "25 · Refuser une réservation sur l’événement fermé",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway_url}}/booking-service/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customer_id}},\n  \"eventId\": \"{{event_id}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "26 · Supprimer le client de ce scénario",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\", \"replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers/{{customer_id}}",
+            "description": "Exécuter uniquement avec les données générées par ce scénario local."
+          }
+        },
+        {
+          "name": "27 · Vérifier la suppression du client",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/customer-service/api/v1/customers/{{customer_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 · OpenFeign",
+      "description": "Crée des données indépendantes. Appelle Booking directement pour tester les deux dépendances, leurs 404 et le prix reçu d’Event.",
+      "item": [
+        {
+          "name": "Créer un client de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const run = pm.variables.replaceIn(\"{{$guid}}\");",
+                  "[\"feign_customer_id\", \"feign_event_id\", \"feign_booking_id\", \"feign_replacement_id\"].forEach(key => pm.collectionVariables.unset(key));",
+                  "pm.collectionVariables.set(\"feign_customer_email\", \"ticketflow-\" + run + \"@example.test\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"feign_customer_email\"));",
+                  "        pm.expect(pm.response.json().id).to.be.a(\"number\");",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"feign_customer_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{customer_url}}/api/v1/customers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{feign_customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Créer un événement brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"feign_event_id\");",
+                  "pm.collectionVariables.set(\"feign_event_title\", \"TicketFlow Postman \" + pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "pm.collectionVariables.set(\"feign_event_start\", new Date(Date.now() + 7 * 86400000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().capacity).to.eql(3);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"feign_event_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{event_url}}/api/v1/admin/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{feign_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{feign_event_start}}\",\n  \"price\": 100,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Modifier le prix du brouillon",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_event_id\", \"feign_event_title\", \"feign_event_start\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                  "        pm.expect(pm.response.json().price).to.eql(125);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{event_url}}/api/v1/admin/events/{{feign_event_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{feign_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{feign_event_start}}\",\n  \"price\": 125,\n  \"capacity\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Publier l’événement",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events/{{feign_event_id}}/publish"
+          }
+        },
+        {
+          "name": "Feign Customer · client inexistant → 404",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_customer_id\", \"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "if (pm.response.code === 404) {",
+                  "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(404); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{booking_url}}/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": 9223372036854775807,\n  \"eventId\": \"{{feign_event_id}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "L’événement existe et est publié. Seul l’identifiant client est absent."
+          }
+        },
+        {
+          "name": "Feign Event · événement inexistant → 404",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"missing_event_id\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "const missing = [\"feign_customer_id\", \"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "if (pm.response.code === 404) {",
+                  "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(404); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{booking_url}}/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{feign_customer_id}},\n  \"eventId\": \"{{missing_event_id}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Le client existe. Seul l’identifiant de l’événement est absent."
+          }
+        },
+        {
+          "name": "Aucun Booking après les deux refus",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_customer_id\", \"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Aucune réservation\", () => { pm.expect(pm.response.json()).to.eql([]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{booking_url}}/api/v1/bookings/customer/{{feign_customer_id}}"
+          }
+        },
+        {
+          "name": "Feign Customer + Event · Booking et prix du catalogue",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"feign_booking_id\");",
+                  "const missing = [\"feign_customer_id\", \"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(String(data.customerId)).to.eql(String(pm.collectionVariables.get(\"feign_customer_id\")));",
+                  "        pm.expect(data.eventId).to.eql(pm.collectionVariables.get(\"feign_event_id\"));",
+                  "        pm.expect(data.quantity).to.eql(2);",
+                  "        pm.expect(data.unitPrice).to.eql(125);",
+                  "        pm.expect(data.totalPrice).to.eql(250);",
+                  "    });",
+                  "    const id = pm.response.json().id;",
+                  "    if (id) pm.collectionVariables.set(\"feign_booking_id\", id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{booking_url}}/api/v1/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{feign_customer_id}},\n  \"eventId\": \"{{feign_event_id}}\",\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Annuler et libérer deux places",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{booking_url}}/api/v1/bookings/{{feign_booking_id}}/cancel"
+          }
+        },
+        {
+          "name": "Fermer l’événement de test",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Contenu attendu\", () => {",
+                  "        pm.expect(pm.response.json().status).to.eql(\"CLOSED\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{event_url}}/api/v1/admin/events/{{feign_event_id}}/close"
+          }
+        },
+        {
+          "name": "Supprimer le client de ce scénario",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const missing = [\"feign_customer_id\"].filter(key => !pm.collectionVariables.get(key));",
+                  "if (missing.length) {",
+                  "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{customer_url}}/api/v1/customers/{{feign_customer_id}}",
+            "description": "Exécuter uniquement avec les données générées par ce scénario local."
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 · Resilience4j — panne contrôlée",
+      "description": "Exécuter les trois phases séparément et conserver les valeurs des variables dans le Runner. Remettre resilience_phase à off à la fin.",
+      "item": [
+        {
+          "name": "A · Préparer avec Event disponible",
+          "description": "Avec Event disponible, mettre resilience_phase à prepare, lancer seulement ce dossier et conserver les variables de collection (Keep variable values dans le Runner). Pour une mesure reproductible, démarrer ou redémarrer Booking avant la préparation. Le scénario conserve une réservation de référence à lire pendant la panne.",
+          "item": [
+            {
+              "name": "Créer un client de test",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"prepare\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const run = pm.variables.replaceIn(\"{{$guid}}\");",
+                      "[\"res_customer_id\", \"res_event_id\", \"res_booking_id\", \"res_replacement_id\"].forEach(key => pm.collectionVariables.unset(key));",
+                      "pm.collectionVariables.set(\"res_customer_email\", \"ticketflow-\" + run + \"@example.test\");"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"res_customer_email\"));",
+                      "        pm.expect(pm.response.json().id).to.be.a(\"number\");",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_customer_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{customer_url}}/api/v1/customers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Postman\",\n  \"email\": \"{{res_customer_email}}\",\n  \"phone\": \"+212600000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Créer un événement brouillon",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"prepare\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "pm.collectionVariables.unset(\"res_event_id\");",
+                      "pm.collectionVariables.set(\"res_event_title\", \"TicketFlow Postman \" + pm.variables.replaceIn(\"{{$guid}}\"));",
+                      "pm.collectionVariables.set(\"res_event_start\", new Date(Date.now() + 7 * 86400000).toISOString());"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                      "        pm.expect(pm.response.json().capacity).to.eql(3);",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_event_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{event_url}}/api/v1/admin/events",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"{{res_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{res_event_start}}\",\n  \"price\": 100,\n  \"capacity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Modifier le prix du brouillon",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"prepare\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_event_id\", \"res_event_title\", \"res_event_start\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"DRAFT\");",
+                      "        pm.expect(pm.response.json().price).to.eql(125);",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{event_url}}/api/v1/admin/events/{{res_event_id}}",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"{{res_event_title}}\",\n  \"description\": \"Événement synthétique créé par Postman\",\n  \"venue\": \"Tetouan\",\n  \"startsAt\": \"{{res_event_start}}\",\n  \"price\": 125,\n  \"capacity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Publier l’événement",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"prepare\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{event_url}}/api/v1/admin/events/{{res_event_id}}/publish"
+              }
+            },
+            {
+              "name": "Réserver deux places au prix du catalogue",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"prepare\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "pm.collectionVariables.unset(\"res_booking_id\");",
+                      "const missing = [\"res_customer_id\", \"res_event_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                      "        const data = pm.response.json();",
+                      "        pm.expect(String(data.customerId)).to.eql(String(pm.collectionVariables.get(\"res_customer_id\")));",
+                      "        pm.expect(data.eventId).to.eql(pm.collectionVariables.get(\"res_event_id\"));",
+                      "        pm.expect(data.quantity).to.eql(2);",
+                      "        pm.expect(data.unitPrice).to.eql(125);",
+                      "        pm.expect(data.totalPrice).to.eql(250);",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_booking_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "B · Tester pendant la panne",
+          "description": "Suspendre uniquement le processus Event dans l’environnement local pour provoquer un timeout, ou l’arrêter pour vérifier le 503. Garder Customer, Booking, Eureka et MySQL actifs. Mettre resilience_phase à outage puis lancer uniquement ce dossier, avec une seule itération et aucun délai entre les requêtes. En arrêt simple, le 503 est vérifié mais la latence peut être insuffisante pour distinguer le circuit ouvert.",
+          "item": [
+            {
+              "name": "Panne Event · appel 1 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.collectionVariables.set(\"resilience_first_failure_ms\", pm.response.responseTime);",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Panne Event · appel 2 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Panne Event · appel 3 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Panne Event · appel 4 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Panne Event · appel 5 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Panne Event · appel 6 → 503",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Circuit ouvert · refus plus rapide que le premier timeout",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\", \"resilience_first_failure_ms\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                      "if (pm.response.code === 503) {",
+                      "    pm.test(\"ProblemDetail de Booking\", () => { pm.expect(pm.response.json().status).to.eql(503); });",
+                      "    pm.test(\"Erreur de dépendance renvoyée par Booking\", () => { pm.expect(pm.response.json().detail).to.match(/Customer or Event service (is unavailable|request failed)/); });",
+                      "    pm.test(\"Le délai reste borné\", () => { pm.expect(pm.response.responseTime).to.be.below(6000); });",
+                      "    const firstMs = Number(pm.collectionVariables.get(\"resilience_first_failure_ms\"));",
+                      "    if (firstMs >= 1500) {",
+                      "        pm.test(\"Refus rapide après le timeout initial\", () => {",
+                      "            pm.expect(pm.response.responseTime).to.be.below(firstMs / 2);",
+                      "        });",
+                      "    } else {",
+                      "        pm.test.skip(\"Panne immédiate : le temps de réponse ne distingue pas le circuit ouvert\");",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Le refus rapide est un indice de l’ouverture du circuit lorsque la première requête a expiré. Cette branche n’expose pas l’état du circuit via Actuator."
+              }
+            },
+            {
+              "name": "Lire la réservation existante pendant la panne",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Le Booking de référence reste disponible\", () => { pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"res_booking_id\")); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/{{res_booking_id}}"
+              }
+            },
+            {
+              "name": "Vérifier l’absence d’écriture pendant la panne",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"outage\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Une seule réservation, créée avant la panne\", () => { pm.expect(pm.response.json().map(booking => booking.id)).to.eql([pm.collectionVariables.get(\"res_booking_id\")]); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/customer/{{res_customer_id}}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "C · Tester la reprise et nettoyer",
+          "description": "Reprendre ou redémarrer Event, attendre qu’il soit joignable et réenregistré dans Eureka, puis attendre au moins 10 secondes depuis le dernier essai en panne. Mettre resilience_phase à recover et lancer le dossier. Après l’exécution remettre resilience_phase à off. Le dossier effectue trois créations successives, avec annulation entre les essais, pour vérifier que les appels Feign passent de nouveau.",
+          "item": [
+            {
+              "name": "Vérifier qu’Event répond de nouveau",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez la préparation. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"L’événement est publié\", () => { pm.expect(pm.response.json().status).to.eql(\"PUBLISHED\"); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{event_url}}/api/v1/events/{{res_event_id}}"
+              }
+            },
+            {
+              "name": "Annuler et libérer deux places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/{{res_booking_id}}/cancel"
+              }
+            },
+            {
+              "name": "Reprise 1/3 · créer un Booking et vérifier le prix et les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "pm.collectionVariables.unset(\"res_replacement_id\");",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                      "        pm.expect(pm.response.json().quantity).to.eql(3);",
+                      "        pm.expect(pm.response.json().totalPrice).to.eql(375);",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_replacement_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Reprise 1/3 · annuler le Booking et libérer les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/{{res_replacement_id}}/cancel"
+              }
+            },
+            {
+              "name": "Reprise 2/3 · créer un Booking et vérifier le prix et les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "pm.collectionVariables.unset(\"res_replacement_id\");",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                      "        pm.expect(pm.response.json().quantity).to.eql(3);",
+                      "        pm.expect(pm.response.json().totalPrice).to.eql(375);",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_replacement_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Reprise 2/3 · annuler le Booking et libérer les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/{{res_replacement_id}}/cancel"
+              }
+            },
+            {
+              "name": "Reprise 3/3 · créer un Booking et vérifier le prix et les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "pm.collectionVariables.unset(\"res_replacement_id\");",
+                      "const missing = [\"res_customer_id\", \"res_event_id\", \"res_booking_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"PENDING\");",
+                      "        pm.expect(pm.response.json().quantity).to.eql(3);",
+                      "        pm.expect(pm.response.json().totalPrice).to.eql(375);",
+                      "    });",
+                      "    const id = pm.response.json().id;",
+                      "    if (id) pm.collectionVariables.set(\"res_replacement_id\", id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{booking_url}}/api/v1/bookings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": {{res_customer_id}},\n  \"eventId\": \"{{res_event_id}}\",\n  \"quantity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Reprise 3/3 · annuler le Booking et libérer les places",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"CANCELLED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{booking_url}}/api/v1/bookings/{{res_replacement_id}}/cancel"
+              }
+            },
+            {
+              "name": "Fermer l’événement de test",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_event_id\", \"res_replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                      "if (pm.response.code === 200) {",
+                      "    pm.test(\"Contenu attendu\", () => {",
+                      "        pm.expect(pm.response.json().status).to.eql(\"CLOSED\");",
+                      "    });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": "{{event_url}}/api/v1/admin/events/{{res_event_id}}/close"
+              }
+            },
+            {
+              "name": "Supprimer le client de ce scénario",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.variables.get(\"resilience_phase\") !== \"recover\") {",
+                      "    pm.execution.skipRequest();",
+                      "}",
+                      "const missing = [\"res_customer_id\", \"res_replacement_id\"].filter(key => !pm.collectionVariables.get(key));",
+                      "if (missing.length) {",
+                      "    console.error(\"Exécutez les requêtes de création auparavant. Variables manquantes : \" + missing.join(\", \"));",
+                      "    pm.execution.skipRequest();",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": "{{customer_url}}/api/v1/customers/{{res_customer_id}}",
+                "description": "Exécuter uniquement avec les données générées par ce scénario local."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package com.example.booking_service.entities;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,8 +37,8 @@ public class Booking {
         this.eventId = eventId;
         this.eventTitle = eventTitle;
         this.quantity = quantity;
-        this.unitPrice = unitPrice;
-        this.totalPrice = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        this.unitPrice = unitPrice.setScale(2, RoundingMode.HALF_UP);
+        this.totalPrice = this.unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
     }
 
     public Booking(Long customerId, UUID eventId, String eventTitle, int quantity,
@@ -47,6 +48,37 @@ public class Booking {
         this.expiresAt = expiresAt;
     }
 
+    public void addLine(UUID eventId, UUID tierId, UUID inventoryHoldId,
+                        int lineQuantity, BigDecimal lineUnitPrice, String lineEventTitle, String tierLabel) {
+        BigDecimal scaledPrice = lineUnitPrice.setScale(2, RoundingMode.HALF_UP);
+        this.lines.add(new BookingLine(this, eventId, tierId, inventoryHoldId,
+                lineQuantity, scaledPrice, lineEventTitle, tierLabel));
+        recalculateFromLines();
+    }
+
+    private void recalculateFromLines() {
+        if (lines.isEmpty()) {
+            return;
+        }
+        int totalQty = 0;
+        BigDecimal sum = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        for (BookingLine line : lines) {
+            totalQty += line.getQuantity();
+            sum = sum.add(line.getUnitPrice().multiply(BigDecimal.valueOf(line.getQuantity())));
+        }
+        this.quantity = totalQty;
+        this.totalPrice = sum.setScale(2, RoundingMode.HALF_UP);
+        if (lines.size() == 1) {
+            this.unitPrice = lines.get(0).getUnitPrice();
+        } else if (totalQty > 0) {
+            this.unitPrice = this.totalPrice.divide(BigDecimal.valueOf(totalQty), 2, RoundingMode.HALF_UP);
+        }
+    }
+
+    public boolean isExpiredAt(Instant now) {
+        return expiresAt != null && !expiresAt.isAfter(now);
+    }
+
     public void confirm() {
         if (status != BookingStatus.PENDING)
             throw new IllegalStateException("Only a PENDING booking can be confirmed");
@@ -54,8 +86,7 @@ public class Booking {
     }
 
     public void cancel() {
-        if (status == BookingStatus.CONFIRMED || status == BookingStatus.CANCELLED
-                || status == BookingStatus.EXPIRED)
+        if (status != BookingStatus.PENDING)
             throw new IllegalStateException("Cannot cancel a " + status + " booking");
         status = BookingStatus.CANCELLED;
     }

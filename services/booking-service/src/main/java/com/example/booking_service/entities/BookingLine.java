@@ -17,7 +17,7 @@ public class BookingLine {
 
     @Column(nullable = false) private UUID eventId;
     @Column(nullable = false) private UUID tierId;
-    @Column(nullable = false) private UUID inventoryHoldId;
+    @Column private UUID inventoryHoldId;
     @Column(nullable = false) private int quantity;
 
     @Column(nullable = false, precision = 19, scale = 2) private BigDecimal unitPrice;

@@ -1,16 +1,17 @@
 package com.example.booking_service.controllers;
 
-import com.example.booking_service.dto.BookingRequest;
-import com.example.booking_service.dto.BookingResponse;
-import com.example.booking_service.service.BookingService;
-import com.example.booking_service.exceptions.BusinessRuleException;
-import jakarta.validation.Valid;
 import com.example.booking_service.client.CustomerFeignClient;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.example.booking_service.dto.BookingResponse;
+import com.example.booking_service.dto.CreateBookingRequest;
+import com.example.booking_service.exceptions.BusinessRuleException;
+import com.example.booking_service.service.BookingService;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -28,7 +29,9 @@ public class BookingController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public BookingResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody BookingRequest request) {
+    public BookingResponse create(@AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
+            @Valid @RequestBody CreateBookingRequest request) {
         var eligibility = customers.eligibility("Bearer " + jwt.getTokenValue());
         if (eligibility == null || eligibility.customerId() == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Customer eligibility is unavailable");
@@ -36,7 +39,27 @@ public class BookingController {
         if (!eligibility.active() || !eligibility.bookingAllowed()) {
             throw new BusinessRuleException("Customer account is not eligible for booking");
         }
-        return service.create(request, eligibility.customerId());
+        String key = (request.idempotencyKey() != null && !request.idempotencyKey().isBlank())
+                ? request.idempotencyKey()
+                : idempotencyKeyHeader;
+        CreateBookingRequest effective = new CreateBookingRequest(
+                request.customerId(), request.eventId(), request.tierId(),
+                request.quantity(), key, request.lines());
+        try {
+            return service.create(effective, eligibility.customerId());
+        } catch (DataIntegrityViolationException ex) {
+            if (key != null && !key.isBlank()) {
+                return service.findByIdempotencyKey(key, eligibility.customerId())
+                        .orElseThrow(() -> ex);
+            }
+            throw ex;
+        }
+    }
+
+    @GetMapping("/me")
+    public List<BookingResponse> getMine(@AuthenticationPrincipal Jwt jwt) {
+        Long id = customerId(jwt);
+        return service.getByCustomer(id, id);
     }
 
     @GetMapping("/{id}")
@@ -53,6 +76,7 @@ public class BookingController {
     public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.cancel(id, customerId(jwt));
     }
+
     // Identity still resolves after closure so existing bookings remain accessible.
     private Long customerId(Jwt jwt) {
         return customers.me("Bearer " + jwt.getTokenValue()).id();

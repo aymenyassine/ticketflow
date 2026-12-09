@@ -1,36 +1,37 @@
 package com.example.booking_service.controllers;
 
 import com.example.booking_service.dto.BookingSummaryResponse;
-import com.example.booking_service.entities.BookingStatus;
-import com.example.booking_service.exceptions.ResourceNotFoundException;
-import com.example.booking_service.repos.BookingRepo;
-import org.springframework.web.bind.annotation.*;
-
+import com.example.booking_service.service.BookingService;
 import java.util.UUID;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/internal/v1/bookings")
 public class BookingInternalController {
 
-    private final BookingRepo bookings;
+    private final BookingService service;
 
-    public BookingInternalController(BookingRepo bookings) {
-        this.bookings = bookings;
+    public BookingInternalController(BookingService service) {
+        this.service = service;
     }
 
     @GetMapping("/{id}/confirmed")
     public BookingSummaryResponse getConfirmed(@PathVariable UUID id) {
-        return bookings.findById(id)
-                .filter(b -> b.getStatus() == BookingStatus.CONFIRMED)
-                .map(BookingSummaryResponse::from)
-                .orElseThrow(() -> new ResourceNotFoundException("Confirmed booking", id));
+        return service.getConfirmed(id);
     }
 
     @GetMapping("/{id}/payable")
     public BookingSummaryResponse getPayable(@PathVariable UUID id) {
-        return bookings.findById(id)
-                .filter(b -> b.getStatus() == BookingStatus.PENDING)
-                .map(BookingSummaryResponse::from)
-                .orElseThrow(() -> new ResourceNotFoundException("Payable booking", id));
+        return service.getPayable(id);
+    }
+
+    @PostMapping("/{id}/confirm")
+    public BookingSummaryResponse confirm(@PathVariable UUID id) {
+        return service.confirm(id);
+    }
+
+    @PostMapping("/{id}/expire")
+    public BookingSummaryResponse expire(@PathVariable UUID id) {
+        return service.expire(id);
     }
 }

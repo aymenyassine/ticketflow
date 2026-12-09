@@ -24,6 +24,14 @@ public class SecurityConfig {
                             AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
                                     AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),
                                             AuthorityAuthorizationManager.hasAuthority("SCOPE_customer:self"))))
+                    .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/payable",
+                            "/internal/v1/bookings/*/confirmed").access(
+                            AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
+                                    AuthorityAuthorizationManager.hasAuthority("SCOPE_booking:internal")))
+                    .requestMatchers(HttpMethod.POST, "/internal/v1/bookings/*/confirm",
+                            "/internal/v1/bookings/*/expire").access(
+                            AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
+                                    AuthorityAuthorizationManager.hasAuthority("SCOPE_booking:internal")))
                     .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("CLIENT")
                     .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(TicketFlowJwt.converter())))

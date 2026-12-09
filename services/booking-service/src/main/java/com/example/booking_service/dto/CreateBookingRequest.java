@@ -1,9 +1,23 @@
 package com.example.booking_service.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.util.List;
 import java.util.UUID;
 
 public record CreateBookingRequest(
-        @NotNull UUID tierId,
-        @Min(1) @Max(10) int quantity,
-        @NotBlank String idempotencyKey) {}
+        @Min(1) Long customerId,
+        @NotNull UUID eventId,
+        UUID tierId,
+        @Min(1) @Max(10) Integer quantity,
+        String idempotencyKey,
+        @Valid List<LineRequest> lines) {
+
+    public CreateBookingRequest(UUID eventId, UUID tierId, int quantity, String idempotencyKey) {
+        this(null, eventId, tierId, quantity, idempotencyKey, null);
+    }
+
+    public record LineRequest(
+            @NotNull UUID tierId,
+            @Min(1) @Max(10) int quantity) {}
+}

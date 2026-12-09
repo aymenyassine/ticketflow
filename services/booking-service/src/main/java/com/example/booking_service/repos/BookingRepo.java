@@ -14,4 +14,6 @@ public interface BookingRepo extends JpaRepository<Booking, UUID> {
     List<Booking> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
 
     boolean existsByCustomerIdAndStatus(Long customerId, BookingStatus status);
+
+    Optional<Booking> findByIdempotencyKeyAndCustomerId(String idempotencyKey, Long customerId);
 }

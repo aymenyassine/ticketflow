@@ -1,0 +1,728 @@
+{
+  "info": {
+    "_postman_id": "tf012-tf017-e2e-collection-v1",
+    "name": "TicketFlow — TF-012 & TF-017 (Booking + Payment E2E)",
+    "description": "Scénario de test complet de bout en bout pour les branches TF-012 (Booking : modèle, états, snapshots, idempotence) et TF-017 (Payment : simulateur, idempotence, outbox, webhook HMAC-SHA256).\n\nPrérequis :\n1. Renseigner la variable de collection `clientToken` avec un JWT Keycloak ayant le rôle CLIENT (et un profil créé dans customer-service).\n2. Avoir au moins 1 événement PUBLISHED à venir dans le catalogue.\n3. Lancer la collection avec Postman Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayUrl", "value": "http://localhost:8080" },
+    { "key": "clientToken", "value": "" },
+    { "key": "webhookSecret", "value": "dev-local-webhook-secret" },
+    { "key": "customerId", "value": "" },
+    { "key": "eventId", "value": "" },
+    { "key": "tierId", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "bookingCancelId", "value": "" },
+    { "key": "bookingIdempotencyKey", "value": "" },
+    { "key": "paymentId", "value": "" },
+    { "key": "paymentIdempotencyKey", "value": "" },
+    { "key": "webhookEventId", "value": "" },
+    { "key": "webhookTimestamp", "value": "" },
+    { "key": "webhookSignature", "value": "" },
+    { "key": "webhookRawBody", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Prérequis (Gateway, Catalogue, Profil Client)",
+      "item": [
+        {
+          "name": "1.1 Gateway Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/actuator/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Gateway UP (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 Catalogue Public (sélection événement à venir)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/event-service/api/v1/events"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Catalogue retourne 200 et au moins 1 événement à venir', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const events = pm.response.json();",
+                  "  const now = Date.now();",
+                  "  const upcoming = events.find(e => e.startsAt && Date.parse(e.startsAt) > now);",
+                  "  pm.expect(upcoming, 'Aucun événement PUBLISHED à venir').to.be.an('object');",
+                  "  pm.collectionVariables.set('eventId', upcoming.id);",
+                  "  if (Array.isArray(upcoming.tiers) && upcoming.tiers.length > 0) {",
+                  "    pm.collectionVariables.set('tierId', upcoming.tiers[0].id);",
+                  "  } else {",
+                  "    pm.collectionVariables.set('tierId', '');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 Mon Profil Client (/customers/me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/customer-service/api/v1/customers/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Profil client chargé (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.id).to.be.a('number');",
+                  "  pm.collectionVariables.set('customerId', String(data.id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. TF-012 — Booking (états, snapshots, idempotence)",
+      "item": [
+        {
+          "name": "2.1 Créer réservation #1 (sans customerId + idempotencyKey)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{bookingCreateBody}}"
+            },
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'pm-tf012-' + pm.variables.replaceIn('{{$guid}}');",
+                  "pm.collectionVariables.set('bookingIdempotencyKey', key);",
+                  "const payload = { eventId: pm.collectionVariables.get('eventId'), quantity: 1, idempotencyKey: key };",
+                  "const tierId = pm.collectionVariables.get('tierId');",
+                  "if (tierId) { payload.tierId = tierId; }",
+                  "pm.variables.set('bookingCreateBody', JSON.stringify(payload));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Réservation créée (201) avec champs TF-012 et snapshot', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql('PENDING');",
+                  "  pm.expect(b.idempotencyKey).to.eql(pm.collectionVariables.get('bookingIdempotencyKey'));",
+                  "  pm.expect(b.expiresAt).to.be.a('string');",
+                  "  pm.expect(b.totalPrice).to.be.a('number');",
+                  "  pm.expect(b.lines).to.be.an('array').with.lengthOf(1);",
+                  "  pm.collectionVariables.set('bookingId', b.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 Rejeu idempotent réservation #1 (même clé)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{bookingReplayBody}}"
+            },
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = { eventId: pm.collectionVariables.get('eventId'), quantity: 1, idempotencyKey: pm.collectionVariables.get('bookingIdempotencyKey') };",
+                  "const tierId = pm.collectionVariables.get('tierId');",
+                  "if (tierId) { payload.tierId = tierId; }",
+                  "pm.variables.set('bookingReplayBody', JSON.stringify(payload));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Idempotence : retourne le même bookingId sans doublon', () => {",
+                  "  pm.expect([200, 201]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('bookingId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 Mes réservations (GET /bookings/me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GET /me contient la réservation créée', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list.some(b => b.id === pm.collectionVariables.get('bookingId'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 Refus cross-customer (/customer/999999999)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/customer/999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Accès cross-customer refusé (403/404)', () => {",
+                  "  pm.expect([403, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Route interne /payable bloquée via Gateway",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/internal/v1/bookings/{{bookingId}}/payable"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Route interne non exposée via Gateway (403/404)', () => {",
+                  "  pm.expect([403, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.6 Créer réservation #2 (pour test annulation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{bookingCancelCreateBody}}"
+            },
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const payload = { eventId: pm.collectionVariables.get('eventId'), quantity: 1, idempotencyKey: 'pm-cancel-' + pm.variables.replaceIn('{{$guid}}') };",
+                  "const tierId = pm.collectionVariables.get('tierId');",
+                  "if (tierId) { payload.tierId = tierId; }",
+                  "pm.variables.set('bookingCancelCreateBody', JSON.stringify(payload));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Réservation #2 créée (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('bookingCancelId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.7 Annuler réservation #2 (PENDING -> CANCELLED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingCancelId}}/cancel"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Transition légale PENDING -> CANCELLED (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.8 Ré-annuler réservation #2 (transition illégale -> 409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingCancelId}}/cancel"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Transition illégale CANCELLED -> CANCELLED refusée (409)', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. TF-017 — Payment (simulateur, idempotence, webhook HMAC)",
+      "item": [
+        {
+          "name": "3.1 Créer tentative PENDING (montant relu depuis Booking)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"bookingId\":\"{{bookingId}}\",\"idempotencyKey\":\"{{paymentIdempotencyKey}}\",\"simulatedOutcome\":\"PENDING\"}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('paymentIdempotencyKey', 'pm-pay-' + pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tentative PENDING créée (201) avec montant serveur', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const p = pm.response.json();",
+                  "  pm.expect(p.status).to.eql('PENDING');",
+                  "  pm.expect(p.amount).to.be.a('number');",
+                  "  pm.collectionVariables.set('paymentId', p.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Rejeu idempotent tentative (même clé)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"bookingId\":\"{{bookingId}}\",\"idempotencyKey\":\"{{paymentIdempotencyKey}}\",\"simulatedOutcome\":\"PENDING\"}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Idempotence : retourne le même paymentId', () => {",
+                  "  pm.expect([200, 201]).to.include(pm.response.code);",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Consulter tentative par ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts/{{paymentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tentative consultée (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 Webhook signature falsifiée (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "0000000000000000000000000000000000000000000000000000000000000000" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookRawBody}}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Math.floor(Date.now() / 1000);",
+                  "const evtId = 'evt-' + pm.variables.replaceIn('{{$guid}}');",
+                  "const raw = JSON.stringify({ providerEventId: evtId, paymentId: pm.collectionVariables.get('paymentId'), status: 'SUCCEEDED' });",
+                  "pm.collectionVariables.set('webhookEventId', evtId);",
+                  "pm.collectionVariables.set('webhookTimestamp', String(ts));",
+                  "pm.collectionVariables.set('webhookRawBody', raw);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Signature falsifiée refusée (401)', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 Webhook timestamp expiré -600s (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "{{webhookSignature}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookRawBody}}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const oldTs = Math.floor(Date.now() / 1000) - 600;",
+                  "const raw = pm.collectionVariables.get('webhookRawBody');",
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const sig = CryptoJS.HmacSHA256(oldTs + '.' + raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('webhookTimestamp', String(oldTs));",
+                  "pm.collectionVariables.set('webhookSignature', sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Timestamp expiré refusé (401)', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 Webhook signé valide -> SUCCEEDED (204)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "{{webhookSignature}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookRawBody}}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Math.floor(Date.now() / 1000);",
+                  "const raw = pm.collectionVariables.get('webhookRawBody');",
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('webhookTimestamp', String(ts));",
+                  "pm.collectionVariables.set('webhookSignature', sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Webhook valide accepté (204)', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 Vérifier statut SUCCEEDED après webhook",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+            ],
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts/{{paymentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut passé à SUCCEEDED', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('SUCCEEDED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.8 Rejeu identique du webhook (204 idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "{{webhookSignature}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookRawBody}}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejeu identique idempotent (204)', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.9 Webhook transition contradictoire SUCCEEDED -> FAILED (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "{{webhookSignature}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhookConflictBody}}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Math.floor(Date.now() / 1000);",
+                  "const raw = JSON.stringify({ providerEventId: 'evt-conflict-' + pm.variables.replaceIn('{{$guid}}'), paymentId: pm.collectionVariables.get('paymentId'), status: 'FAILED' });",
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('webhookTimestamp', String(ts));",
+                  "pm.collectionVariables.set('webhookSignature', sig);",
+                  "pm.variables.set('webhookConflictBody', raw);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Transition contradictoire refusée (409)', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.10 Tentative simulée FAILED directe",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"bookingId\":\"{{bookingId}}\",\"idempotencyKey\":\"{{failedKey}}\",\"simulatedOutcome\":\"FAILED\"}"
+            },
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('failedKey', 'pm-fail-' + pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tentative FAILED créée (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().status).to.eql('FAILED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

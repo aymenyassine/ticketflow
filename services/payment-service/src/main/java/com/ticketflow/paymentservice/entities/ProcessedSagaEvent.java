@@ -1,0 +1,45 @@
+package com.ticketflow.paymentservice.entities;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+@Entity
+@Table(name = "payment_processed_events")
+public class ProcessedSagaEvent {
+
+    @Id
+    @Column(name = "event_id", nullable = false)
+    private UUID eventId;
+
+    @Column(name = "event_type", nullable = false, length = 128)
+    private String eventType;
+
+    @Column(name = "processed_at", nullable = false)
+    private Instant processedAt;
+
+    protected ProcessedSagaEvent() {
+    }
+
+    public ProcessedSagaEvent(UUID eventId, String eventType) {
+        this.eventId = Objects.requireNonNull(eventId, "eventId");
+        this.eventType = Objects.requireNonNull(eventType, "eventType");
+        this.processedAt = Instant.now();
+    }
+
+    public UUID getEventId() {
+        return eventId;
+    }
+
+    public String getEventType() {
+        return eventType;
+    }
+
+    public Instant getProcessedAt() {
+        return processedAt;
+    }
+}

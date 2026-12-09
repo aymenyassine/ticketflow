@@ -24,8 +24,12 @@ public class SecurityConfig {
                             AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
                                     AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),
                                             AuthorityAuthorizationManager.hasAuthority("SCOPE_customer:self"))))
-                    .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/payable",
-                            "/internal/v1/bookings/*/confirmed").access(
+                    .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/payable").access(
+                            AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
+                                    AuthorityAuthorizationManager.hasAuthority("SCOPE_booking:internal"),
+                                    AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_customer:self"))))
+                    .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/confirmed").access(
                             AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
                                     AuthorityAuthorizationManager.hasAuthority("SCOPE_booking:internal")))
                     .requestMatchers(HttpMethod.POST, "/internal/v1/bookings/*/confirm",

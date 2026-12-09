@@ -31,12 +31,15 @@ public class GatewaySecurity {
                 .authorizeExchange(routes -> routes
                     .pathMatchers(HttpMethod.GET, "/actuator/health", "/event-service/api/v1/events",
                             "/event-service/api/v1/events/*").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/payment-service/api/v1/payments/webhooks/provider").permitAll()
                     .pathMatchers("/customer-service/api/v1/customers/me",
                             "/customer-service/api/v1/customers/me/preferences").hasRole("CLIENT")
                     .pathMatchers("/customer-service/api/v1/customers", "/customer-service/api/v1/customers/**").hasRole("ADMIN")
                     .pathMatchers("/event-service/api/v1/admin/events", "/event-service/api/v1/admin/events/**")
                         .hasAnyRole("ORGANISATEUR", "ADMIN")
                     .pathMatchers("/booking-service/api/v1/bookings", "/booking-service/api/v1/bookings/**").hasRole("CLIENT")
+                    .pathMatchers("/payment-service/api/v1/payments/attempts",
+                            "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
                     .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

@@ -20,11 +20,9 @@ public class EventService {
     private final VenueRepo venues;
     private final CategoryRepo categories;
     private final EventJournal journal;
-    private final TicketTierRepo tiers;
 
-    public EventService(EventRepo events, VenueRepo venues, CategoryRepo categories, TicketTierRepo tiers, EventJournal journal) {
+    public EventService(EventRepo events, VenueRepo venues, CategoryRepo categories, EventJournal journal) {
         this.events = events;
-        this.tiers = tiers;
         this.venues = venues;
         this.categories = categories;
         this.journal = journal;
@@ -80,19 +78,6 @@ public class EventService {
     @Transactional(readOnly = true)
     public AdminEventResponse get(UUID id, JwtAuthenticationToken actor) {
         return AdminEventResponse.from(managedEvent(id, actor));
-    }
-    @Transactional(readOnly = true)
-    public EventResponse getPublished(UUID id) {
-        Event event = find(id);
-        if (event.getStatus() != EventStatus.PUBLISHED) throw new ResourceNotFoundException("Published event", id);
-        return EventResponse.from(event, tiers.findByEventIdAndActiveTrueOrderByNameAsc(id));
-    }
-    @Transactional(readOnly = true)
-    public List<EventResponse> listPublished(String venue) {
-        List<Event> result = venue == null || venue.isBlank()
-                ? events.findByStatusOrderByStartsAtAsc(EventStatus.PUBLISHED)
-                : events.findByStatusAndVenueIgnoreCaseOrderByStartsAtAsc(EventStatus.PUBLISHED, venue.trim());
-        return result.stream().map(EventResponse::from).toList();
     }
     @Transactional(readOnly = true)
     public List<AdminEventResponse> listAll(JwtAuthenticationToken actor) {

@@ -2,7 +2,7 @@
   "name": "ticketflow-contract-tests",
   "private": true,
   "scripts": {
-    "pretest": "mvn -f ../../pom.xml -pl services/booking-service,services/customer-service,services/event-service -am -Dtest=BookingControllerContractTest,CustomerControllerTest#profileIsLinkedOnlyToAuthenticatedSubject,EventControllerTest#draftIsHiddenUntilPublishedAndClosedEventIsHiddenAgain -Dsurefire.failIfNoSpecifiedTests=false test",
+    "pretest": "mvn -f ../../pom.xml -pl services/booking-service,services/customer-service,services/event-service -am -Dtest=BookingControllerContractTest,CustomerControllerTest#profileIsLinkedOnlyToAuthenticatedSubject,EventControllerTest#draftAndClosedEventsStayInvisibleToThePublicCatalogue -Dsurefire.failIfNoSpecifiedTests=false test",
     "test": "node --test contracts.test.cjs controller-responses.test.cjs"
   },
   "dependencies": {

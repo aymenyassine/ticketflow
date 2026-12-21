@@ -1,0 +1,39 @@
+[
+  {
+    "_comment": "TF-011 — Fixture synthétique. Aucune donnée réelle.",
+    "id": 1,
+    "firstName": "Alice",
+    "lastName": "Dupont",
+    "email": "alice.dupont@ticketflow.local",
+    "phone": "+212600000001",
+    "displayName": "Alice D.",
+    "status": "ACTIVE",
+    "createdAt": "2026-01-10T08:00:00Z",
+    "closedAt": null,
+    "anonymizedAt": null
+  },
+  {
+    "id": 2,
+    "firstName": "Bob",
+    "lastName": "Martin",
+    "email": "bob.martin@ticketflow.local",
+    "phone": "+212600000002",
+    "displayName": "Bob M.",
+    "status": "ACTIVE",
+    "createdAt": "2026-01-15T09:00:00Z",
+    "closedAt": null,
+    "anonymizedAt": null
+  },
+  {
+    "id": 3,
+    "firstName": "Compte",
+    "lastName": "fermé",
+    "email": null,
+    "phone": null,
+    "displayName": null,
+    "status": "CLOSED",
+    "createdAt": "2025-11-01T10:00:00Z",
+    "closedAt": "2026-01-20T14:00:00Z",
+    "anonymizedAt": "2026-02-20T00:00:00Z"
+  }
+]

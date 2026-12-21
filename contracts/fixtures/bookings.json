@@ -1,0 +1,76 @@
+[
+  {
+    "_comment": "TF-011 — Réservation PENDING (Alice, Concert fixture). IDs stables.",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "customerId": 1,
+    "eventId": "00000000-0000-4000-8000-000000000011",
+    "eventTitle": "Concert TicketFlow — Fixture",
+    "quantity": 2,
+    "unitPrice": 150.00,
+    "totalPrice": 300.00,
+    "status": "PENDING",
+    "idempotencyKey": "fixture-booking-001",
+    "createdAt": "2026-06-16T10:00:00Z",
+    "expiresAt": "2026-06-16T10:15:00Z",
+    "lines": [
+      {
+        "tierId": "00000000-0000-4000-8000-000000000051",
+        "tierLabel": "Standard",
+        "quantity": 2,
+        "unitPrice": 150.00
+      }
+    ]
+  },
+  {
+    "_comment": "Réservation CONFIRMED (Alice, même événement).",
+    "id": "00000000-0000-4000-8000-000000000003",
+    "customerId": 1,
+    "eventId": "00000000-0000-4000-8000-000000000011",
+    "eventTitle": "Concert TicketFlow — Fixture",
+    "quantity": 1,
+    "unitPrice": 400.00,
+    "totalPrice": 400.00,
+    "status": "CONFIRMED",
+    "idempotencyKey": "fixture-booking-002",
+    "createdAt": "2026-06-16T11:00:00Z",
+    "expiresAt": "2026-06-16T11:15:00Z",
+    "lines": [
+      {
+        "tierId": "00000000-0000-4000-8000-000000000052",
+        "tierLabel": "VIP",
+        "quantity": 1,
+        "unitPrice": 400.00
+      }
+    ]
+  },
+  {
+    "_comment": "Réservation CANCELLED (Bob).",
+    "id": "00000000-0000-4000-8000-000000000004",
+    "customerId": 2,
+    "eventId": "00000000-0000-4000-8000-000000000011",
+    "eventTitle": "Concert TicketFlow — Fixture",
+    "quantity": 1,
+    "unitPrice": 150.00,
+    "totalPrice": 150.00,
+    "status": "CANCELLED",
+    "idempotencyKey": "fixture-booking-003",
+    "createdAt": "2026-06-17T09:00:00Z",
+    "expiresAt": "2026-06-17T09:15:00Z",
+    "lines": []
+  },
+  {
+    "_comment": "Réservation EXPIRED (Bob, délai dépassé).",
+    "id": "00000000-0000-4000-8000-000000000005",
+    "customerId": 2,
+    "eventId": "00000000-0000-4000-8000-000000000011",
+    "eventTitle": "Concert TicketFlow — Fixture",
+    "quantity": 2,
+    "unitPrice": 150.00,
+    "totalPrice": 300.00,
+    "status": "EXPIRED",
+    "idempotencyKey": "fixture-booking-004",
+    "createdAt": "2026-06-18T08:00:00Z",
+    "expiresAt": "2026-06-18T08:15:00Z",
+    "lines": []
+  }
+]

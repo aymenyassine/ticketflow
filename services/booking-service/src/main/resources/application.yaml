@@ -7,8 +7,60 @@ spring:
   cloud:
     config:
       label: main
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 3000
+      circuitbreaker:
+        enabled: true
+        alphanumeric-ids:
+          enabled: true
 
 eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        ignoreExceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$BadRequest
+          - feign.FeignException$Unauthorized
+          - feign.FeignException$Forbidden
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 4s
+        cancelRunningFuture: true
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default

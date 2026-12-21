@@ -71,19 +71,67 @@ test('JSON Schema 2020-12 : enveloppe, messages et ruptures de compatibilité', 
     assert.ok(ajv.validateSchema(schema), ajv.errorsText(ajv.errors));
     ajv.addSchema(schema, base + file);
   }
+  // --- Vérification des fichiers d'exemples existants ---
   const sample = json('examples/BookingConfirmed.example.json');
   const failed = json('examples/PaymentFailed.example.json');
+
+  // BookingConfirmed.example.json
+  const validateBookingConfirmed = ajv.getSchema(base + 'BookingConfirmed.schema.json');
+  assert.ok(validateBookingConfirmed(sample), 'BookingConfirmed.example.json: ' + ajv.errorsText(validateBookingConfirmed.errors));
+  assert.equal(sample.aggregateId, sample.payload.bookingId, 'BookingConfirmed: aggregateId doit être le bookingId');
+  assert.ok(sample.payload.quantity >= 1 && sample.payload.quantity <= 10, 'BookingConfirmed: quantity hors bornes');
+
+  // PaymentFailed.example.json
   const validateFailed = ajv.getSchema(base + 'PaymentFailed.schema.json');
-  assert.ok(validateFailed(failed), ajv.errorsText(validateFailed.errors));
-  assert.equal(failed.aggregateId, failed.payload.paymentId);
+  assert.ok(validateFailed(failed), 'PaymentFailed.example.json: ' + ajv.errorsText(validateFailed.errors));
+  assert.equal(failed.aggregateId, failed.payload.paymentId, 'PaymentFailed: aggregateId doit être le paymentId');
   for (const field of ['bookingId', 'paymentId']) {
     const incomplete = structuredClone(failed);
     delete incomplete.payload[field];
     assert.equal(validateFailed(incomplete), false, 'PaymentFailed accepte un message sans ' + field);
   }
+
+  // --- Vérification des nouveaux fichiers d'exemples TF-011 ---
+  const paymentSucceeded = json('examples/PaymentSucceeded.example.json');
+  const validatePaymentSucceeded = ajv.getSchema(base + 'PaymentSucceeded.schema.json');
+  assert.ok(validatePaymentSucceeded(paymentSucceeded), 'PaymentSucceeded.example.json: ' + ajv.errorsText(validatePaymentSucceeded.errors));
+  assert.equal(paymentSucceeded.aggregateId, paymentSucceeded.payload.paymentId, 'PaymentSucceeded: aggregateId doit être le paymentId');
+  assert.equal(paymentSucceeded.eventType, 'PaymentSucceeded');
+
+  const ticketIssued = json('examples/TicketIssued.example.json');
+  const validateTicketIssued = ajv.getSchema(base + 'TicketIssued.schema.json');
+  assert.ok(validateTicketIssued(ticketIssued), 'TicketIssued.example.json: ' + ajv.errorsText(validateTicketIssued.errors));
+  assert.equal(ticketIssued.aggregateId, ticketIssued.payload.ticketId, 'TicketIssued: aggregateId doit être le ticketId');
+  assert.equal(ticketIssued.eventType, 'TicketIssued');
+  assert.ok(ticketIssued.payload.customerId >= 1, 'TicketIssued: customerId doit être >= 1');
+
+  const eventPublished = json('examples/EventPublished.example.json');
+  const validateEventPublished = ajv.getSchema(base + 'EventPublished.schema.json');
+  assert.ok(validateEventPublished(eventPublished), 'EventPublished.example.json: ' + ajv.errorsText(validateEventPublished.errors));
+  assert.equal(eventPublished.aggregateId, eventPublished.payload.eventId, 'EventPublished: aggregateId doit être l\'eventId');
+  assert.equal(eventPublished.eventType, 'EventPublished');
+
+  const eventClosed = json('examples/EventClosed.example.json');
+  const validateEventClosed = ajv.getSchema(base + 'EventClosed.schema.json');
+  assert.ok(validateEventClosed(eventClosed), 'EventClosed.example.json: ' + ajv.errorsText(validateEventClosed.errors));
+  assert.equal(eventClosed.aggregateId, eventClosed.payload.eventId, 'EventClosed: aggregateId doit être l\'eventId');
+  assert.equal(eventClosed.eventType, 'EventClosed');
+
+  // Cohérence inter-fixtures : même correlationId = même saga
+  assert.equal(paymentSucceeded.payload.bookingId, sample.payload.bookingId,
+    'PaymentSucceeded et BookingConfirmed doivent référencer le même bookingId dans les fixtures de démonstration');
+  assert.equal(ticketIssued.payload.bookingId, sample.payload.bookingId,
+    'TicketIssued et BookingConfirmed doivent référencer le même bookingId dans les fixtures de démonstration');
+  assert.equal(eventPublished.aggregateId, ticketIssued.payload.eventId,
+    'L\'eventId de TicketIssued doit correspondre à l\'événement publié');
+  assert.equal(eventPublished.aggregateId, eventClosed.aggregateId,
+    'EventPublished et EventClosed doivent avoir le même aggregateId (même événement)');
+
+  // --- Tests de rupture pour chaque type d'événement ---
   const { bookingId, customerId, eventId } = sample.payload;
-  const paymentId = '00000000-0000-4000-8000-000000000005';
-  const ticketId = '00000000-0000-4000-8000-000000000006';
+  const paymentId = paymentSucceeded.payload.paymentId;
+  const ticketId = ticketIssued.payload.ticketId;
+
   const fixtures = {
     BookingConfirmed: [bookingId, sample.payload],
     PaymentSucceeded: [paymentId, { paymentId, bookingId }],
@@ -92,22 +140,42 @@ test('JSON Schema 2020-12 : enveloppe, messages et ruptures de compatibilité', 
     EventPublished: [eventId, { eventId }],
     EventClosed: [eventId, { eventId }]
   };
-  assert.equal(sample.aggregateId, bookingId);
-  assert.ok(ajv.getSchema(base + 'BookingConfirmed.schema.json')(sample));
+
   for (const type of types) {
     const validate = ajv.getSchema(base + type + '.schema.json');
     const [aggregateId, payload] = fixtures[type];
     const message = { ...sample, eventType: type, aggregateId, payload };
-    assert.ok(validate(message), type + ': ' + ajv.errorsText(validate.errors));
-    assert.ok(validate({ ...message, payload: { ...payload, futureField: true } }), type);
+
+    // Message valide
+    assert.ok(validate(message), type + ': message valide rejeté — ' + ajv.errorsText(validate.errors));
+
+    // Champ futur ignoré (compatibilité ascendante)
+    assert.ok(validate({ ...message, payload: { ...payload, futureField: true } }),
+      type + ': doit accepter un champ inconnu dans le payload (compatibilité ascendante)');
+
+    // Champs obligatoires de l'enveloppe manquants
     for (const key of ['eventId', 'eventType', 'version', 'occurredAtUtc', 'aggregateId', 'correlationId', 'payload']) {
       const broken = { ...message };
       delete broken[key];
-      assert.equal(validate(broken), false, type + ' accepte un message sans ' + key);
+      assert.equal(validate(broken), false, type + ' accepte un message sans champ obligatoire : ' + key);
     }
-    for (const change of [{ version: 2 }, { eventType: 'Unknown' }, { correlationId: 'invalid' },
-                          { occurredAtUtc: '2026-01-31T11:15:30+01:00' }, { payload: {} }]) {
-      assert.equal(validate({ ...message, ...change }), false, type + ' accepte ' + JSON.stringify(change));
+
+    // Mutations invalides de l'enveloppe
+    for (const change of [
+      { version: 2 },
+      { eventType: 'Unknown' },
+      { correlationId: 'not-a-uuid' },
+      { occurredAtUtc: '2026-01-31T11:15:30+01:00' }, // timezone offset interdit (doit finir par Z)
+      { payload: {} }
+    ]) {
+      assert.equal(validate({ ...message, ...change }), false,
+        type + ' accepte une mutation invalide : ' + JSON.stringify(change));
     }
   }
+
+  // --- Version Kafka incompatible détectée avant traitement ---
+  const validateEnvelope = ajv.getSchema(base + 'envelope.schema.json');
+  const incompatibleVersion = { ...sample, version: 99 };
+  assert.equal(validateEnvelope(incompatibleVersion), false,
+    'Enveloppe doit rejeter version != 1 (incompatibilité Kafka détectée avant traitement)');
 });

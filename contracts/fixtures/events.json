@@ -1,0 +1,66 @@
+[
+  {
+    "_comment": "TF-011 — Événement PUBLISHED avec deux tarifs. ID stable pour les assertions.",
+    "id": "00000000-0000-4000-8000-000000000011",
+    "title": "Concert TicketFlow — Fixture",
+    "description": "Événement synthétique de démonstration, sans données personnelles.",
+    "venue": "Salle Mohammed V",
+    "city": "Casablanca",
+    "status": "PUBLISHED",
+    "startsAt": "2026-08-15T20:00:00Z",
+    "endsAt": "2026-08-15T23:00:00Z",
+    "capacity": 500,
+    "price": 150.00,
+    "createdAt": "2026-06-01T10:00:00Z",
+    "tiers": [
+      {
+        "id": "00000000-0000-4000-8000-000000000051",
+        "name": "Standard",
+        "price": 150.00,
+        "capacity": 400,
+        "maxPerOrder": 6,
+        "salesStart": "2026-06-01T10:00:00Z",
+        "salesEnd": "2026-08-15T18:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000052",
+        "name": "VIP",
+        "price": 400.00,
+        "capacity": 100,
+        "maxPerOrder": 2,
+        "salesStart": "2026-06-01T10:00:00Z",
+        "salesEnd": "2026-08-15T18:00:00Z"
+      }
+    ]
+  },
+  {
+    "_comment": "Événement DRAFT — ne doit pas apparaître dans le catalogue public.",
+    "id": "00000000-0000-4000-8000-000000000012",
+    "title": "Festival Jazz — Brouillon",
+    "description": "Événement en cours de préparation.",
+    "venue": "Jardins de l'ONA",
+    "city": "Rabat",
+    "status": "DRAFT",
+    "startsAt": "2026-09-20T18:00:00Z",
+    "endsAt": "2026-09-20T22:00:00Z",
+    "capacity": 200,
+    "price": 200.00,
+    "createdAt": "2026-07-01T09:00:00Z",
+    "tiers": []
+  },
+  {
+    "_comment": "Événement CLOSED — ne doit plus apparaître dans le catalogue public.",
+    "id": "00000000-0000-4000-8000-000000000013",
+    "title": "Conférence Tech 2026",
+    "description": "Événement terminé.",
+    "venue": "Palais des Congrès",
+    "city": "Marrakech",
+    "status": "CLOSED",
+    "startsAt": "2026-03-10T09:00:00Z",
+    "endsAt": "2026-03-10T18:00:00Z",
+    "capacity": 300,
+    "price": 300.00,
+    "createdAt": "2026-01-01T08:00:00Z",
+    "tiers": []
+  }
+]

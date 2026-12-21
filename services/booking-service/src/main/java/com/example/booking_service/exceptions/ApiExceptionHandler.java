@@ -38,8 +38,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(status, "Customer or Event service request failed");
     }
 
-    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class})
-    ProblemDetail unavailable(RuntimeException ex) {
+    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class, TimeoutException.class})
+    ProblemDetail unavailable(Exception ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Customer or Event service is unavailable");
     }

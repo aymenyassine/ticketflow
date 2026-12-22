@@ -1,0 +1,342 @@
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { catchError, combineLatest, finalize, of, Subject, switchMap, tap } from 'rxjs';
+
+import {
+  type ApiError,
+  EventApiService,
+  type EventResponse,
+  isApiError,
+} from '../../core/api/event-api.service';
+import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../shared/availability';
+import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+
+@Component({
+  selector: 'app-event-detail',
+  standalone: true,
+  imports: [RouterLink, LoadingStateComponent],
+  template: `
+    <div class="detail-page">
+      <nav aria-label="Fil d'Ariane">
+        <a routerLink="/catalog" class="back-link">← Retour au catalogue</a>
+      </nav>
+
+      @if (loading()) {
+        <app-loading-state
+          mode="loading"
+          title="Chargement de l'événement"
+          message="Récupération des informations et des tarifs disponibles..."
+        />
+      } @else if (error(); as currentError) {
+        <app-loading-state
+          mode="error"
+          [title]="currentError.title"
+          [message]="currentError.detail"
+          [showRetry]="currentError.kind !== 'NOT_FOUND'"
+          retryLabel="Réessayer"
+          (retry)="reload()"
+        />
+      } @else if (event(); as detail) {
+        <article class="event-detail">
+          <header class="event-detail__header">
+            <div class="event-detail__meta">
+              <span class="event-detail__category">{{ detail.category || 'Événement' }}</span>
+              <span class="event-detail__version">Catalogue v{{ detail.catalogVersion }}</span>
+            </div>
+            <h1 class="event-detail__title">{{ detail.title }}</h1>
+            @if (detail.description) {
+              <p class="event-detail__description">{{ detail.description }}</p>
+            }
+          </header>
+
+          <dl class="event-detail__facts">
+            <div class="fact-card">
+              <dt>Lieu</dt>
+              <dd>{{ detail.venue }}{{ detail.city ? ' — ' + detail.city : '' }}</dd>
+            </div>
+            <div class="fact-card">
+              <dt>Début</dt>
+              <dd>{{ formatDate(detail.startsAt) }}</dd>
+            </div>
+            <div class="fact-card">
+              <dt>Fin</dt>
+              <dd>{{ formatDate(detail.endsAt) }}</dd>
+            </div>
+            <div class="fact-card">
+              <dt>Tarif de base</dt>
+              <dd class="fact-card__price">{{ formatPrice(detail.price) }}</dd>
+            </div>
+          </dl>
+
+          <section class="tiers-section" aria-labelledby="tiers-heading">
+            <h2 id="tiers-heading" class="tiers-heading">Catégories de billets</h2>
+
+            @if (detail.tiers.length === 0) {
+              <app-loading-state
+                mode="empty"
+                title="Tarif unique"
+                message="Aucune catégorie de billet distincte n'est configurée pour cet événement."
+              />
+            } @else {
+              <div class="tiers-grid">
+                @for (tier of detail.tiers; track tier.id) {
+                  @let availability = availabilityDisplay(tier.availability);
+                  <article class="tier-card">
+                    <div class="tier-card__header">
+                      <h3 class="tier-card__name">{{ tier.name }}</h3>
+                      <span [class]="availability.badgeClass">
+                        {{ availability.label }}
+                      </span>
+                    </div>
+
+                    <p class="tier-card__price">{{ formatPrice(tier.price) }}</p>
+
+                    <dl class="tier-card__meta">
+                      <div>
+                        <dt>Maximum par commande</dt>
+                        <dd>{{ tier.maxPerOrder }} billet(s)</dd>
+                      </div>
+                      <div>
+                        <dt>Ouverture des ventes</dt>
+                        <dd>{{ formatDate(tier.salesStart) }}</dd>
+                      </div>
+                      <div>
+                        <dt>Clôture des ventes</dt>
+                        <dd>{{ formatDate(tier.salesEnd) }}</dd>
+                      </div>
+                    </dl>
+                  </article>
+                }
+              </div>
+            }
+          </section>
+        </article>
+      }
+    </div>
+  `,
+  styles: `
+    .detail-page {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      color: var(--brand-primary, #1d4ed8);
+      font-weight: 600;
+      text-decoration: none;
+      padding: 0.25rem 0;
+    }
+
+    .back-link:hover,
+    .back-link:focus-visible {
+      text-decoration: underline;
+    }
+
+    .event-detail {
+      display: grid;
+      gap: 1.5rem;
+      background: var(--surface-card, #ffffff);
+      border: 1px solid var(--border-color, #d8dee9);
+      border-radius: 0.75rem;
+      padding: 1.5rem;
+    }
+
+    .event-detail__meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .event-detail__category {
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--brand-primary, #1d4ed8);
+    }
+
+    .event-detail__version {
+      font-size: 0.85rem;
+      color: var(--text-secondary, #475569);
+    }
+
+    .event-detail__title {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.5rem, 2.8vw, 2.2rem);
+      color: var(--text-primary, #0f172a);
+    }
+
+    .event-detail__description {
+      margin: 0;
+      line-height: 1.6;
+      color: var(--text-secondary, #334155);
+    }
+
+    .event-detail__facts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin: 0;
+    }
+
+    .fact-card {
+      padding: 0.9rem 1rem;
+      border-radius: 0.6rem;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    .fact-card dt {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-secondary, #475569);
+      margin-bottom: 0.25rem;
+    }
+
+    .fact-card dd {
+      margin: 0;
+      font-weight: 600;
+      color: var(--text-primary, #0f172a);
+    }
+
+    .fact-card__price {
+      color: var(--brand-primary, #1d4ed8);
+    }
+
+    .tiers-section {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .tiers-heading {
+      margin: 0;
+      font-size: 1.25rem;
+      color: var(--text-primary, #0f172a);
+    }
+
+    .tiers-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 1rem;
+    }
+
+    .tier-card {
+      display: grid;
+      gap: 0.75rem;
+      padding: 1.15rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border-color, #d8dee9);
+      background: #ffffff;
+    }
+
+    .tier-card__header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .tier-card__name {
+      margin: 0;
+      font-size: 1.05rem;
+      color: var(--text-primary, #0f172a);
+    }
+
+    .tier-card__price {
+      margin: 0;
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: var(--brand-primary, #1d4ed8);
+    }
+
+    .tier-card__meta {
+      display: grid;
+      gap: 0.5rem;
+      margin: 0;
+    }
+
+    .tier-card__meta dt {
+      font-size: 0.75rem;
+      color: var(--text-secondary, #475569);
+    }
+
+    .tier-card__meta dd {
+      margin: 0;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-primary, #0f172a);
+    }
+  `,
+})
+export class EventDetailComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly eventApi = inject(EventApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly reloadTrigger = new Subject<void>();
+
+  readonly loading = signal<boolean>(true);
+  readonly error = signal<ApiError | null>(null);
+  readonly event = signal<EventResponse | null>(null);
+
+  readonly formatDate = formatEventDate;
+  readonly formatPrice = formatPriceEur;
+  readonly availabilityDisplay = getAvailabilityDisplay;
+
+  constructor() {
+    combineLatest([this.route.paramMap, this.reloadTrigger])
+      .pipe(
+        tap(() => {
+          this.loading.set(true);
+          this.error.set(null);
+        }),
+        switchMap(([paramMap]) => {
+          const eventId = paramMap.get('id')?.trim() ?? '';
+          if (eventId.length === 0) {
+            this.error.set({
+              kind: 'NOT_FOUND',
+              status: 404,
+              title: 'Événement introuvable',
+              detail: "Identifiant d'événement manquant.",
+            });
+            this.loading.set(false);
+            return of<EventResponse | null>(null);
+          }
+
+          return this.eventApi.getPublicEvent(eventId).pipe(
+            catchError((err: unknown) => {
+              this.error.set(
+                isApiError(err)
+                  ? err
+                  : {
+                      kind: 'HTTP_ERROR',
+                      status: null,
+                      title: 'Erreur inattendue',
+                      detail: "Impossible de charger la fiche de l'événement.",
+                    },
+              );
+              return of<EventResponse | null>(null);
+            }),
+            finalize(() => this.loading.set(false)),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((detail) => {
+        this.event.set(detail);
+      });
+
+    this.reloadTrigger.next();
+  }
+
+  reload(): void {
+    this.reloadTrigger.next();
+  }
+}

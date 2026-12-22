@@ -7,7 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface PaymentOutboxRepo extends JpaRepository<PaymentOutboxEvent, UUID> {
 
-    List<PaymentOutboxEvent> findTop50BySentAtIsNullOrderByOccurredAtUtcAscEventIdAsc();
-
     List<PaymentOutboxEvent> findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc();
 }

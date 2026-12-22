@@ -7,6 +7,16 @@ spring:
   cloud:
     config:
       label: main
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 3000
+      circuitbreaker:
+        enabled: true
+        alphanumeric-ids:
+          enabled: true
 
 eureka:
   client:
@@ -18,3 +28,58 @@ ticketflow:
     token-uri: ${TICKETFLOW_BOOKING_TOKEN_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}
     client-id: ${TICKETFLOW_BOOKING_CLIENT_ID:booking-service}
     client-secret: ${TICKETFLOW_BOOKING_CLIENT_SECRET:}
+
+management:
+  health:
+    circuitbreakers:
+      enabled: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        ignoreExceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$BadRequest
+          - feign.FeignException$Unauthorized
+          - feign.FeignException$Forbidden
+          - feign.FeignException$Conflict
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 4s
+        cancelRunningFuture: true
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDUUIDStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default

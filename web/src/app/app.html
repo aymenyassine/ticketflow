@@ -1,0 +1,26 @@
+<div class="app-shell">
+  <header class="app-header">
+    <div class="app-header__inner">
+      <a routerLink="/catalog" class="brand" aria-label="TicketFlow accueil catalogue">
+        <span class="brand__mark" aria-hidden="true">TF</span>
+        <span class="brand__name">{{ title() }}</span>
+      </a>
+
+      <nav class="app-nav" aria-label="Navigation principale">
+        <a routerLink="/catalog" class="app-nav__link">Catalogue</a>
+        @if (auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])) {
+          <a routerLink="/admin/events" class="app-nav__link">Console Organisateur</a>
+        }
+        @if (auth.isAuthenticated()) {
+          <span class="app-nav__session">Connecté</span>
+        } @else {
+          <span class="app-nav__session">Visiteur</span>
+        }
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-main" id="main-content">
+    <router-outlet />
+  </main>
+</div>

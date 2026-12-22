@@ -28,7 +28,12 @@ docs/
 
 # Documentation and test files kept locally
 *.md
+!kafka-common/README.md
 **/src/test/
+!kafka-common/src/test/
+!kafka-common/src/test/**
+!services/payment-service/src/test/
+!services/payment-service/src/test/**
 /tests/
 *.http
 /tester_*.py

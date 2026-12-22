@@ -24,6 +24,7 @@
     </properties>
 
     <modules>
+        <module>kafka-common</module>
         <module>security-common</module>
         <module>services/customer-service</module>
         <module>services/gateway-server</module>
@@ -32,6 +33,7 @@
         <module>services/event-service</module>
         <module>services/booking-service</module>
         <module>services/payment-service</module>
+        <module>services/notification-service</module>
     </modules>
 
     <dependencyManagement>

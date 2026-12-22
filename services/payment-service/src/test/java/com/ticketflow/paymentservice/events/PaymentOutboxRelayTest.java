@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,7 +35,22 @@ class PaymentOutboxRelayTest {
         when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc()).thenReturn(List.of(event));
         when(publisher.publish(eq("payment.events.v1"), any(DomainEvent.class))).thenReturn(CompletableFuture.completedFuture(null));
         relay(2).publishPending();
+
+        ArgumentCaptor<DomainEvent<?>> captor = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(publisher).publish(eq("payment.events.v1"), captor.capture());
+        DomainEvent<?> envelope = captor.getValue();
+        assertEquals(event.getEventId(), envelope.eventId());
+        assertEquals("PaymentSucceeded", envelope.eventType());
+        assertEquals(1, envelope.version());
+        assertEquals(event.getOccurredAtUtc(), envelope.occurredAtUtc());
+        assertEquals(event.getAggregateId(), envelope.aggregateId());
+        assertEquals(event.getCorrelationId(), envelope.correlationId());
+        JsonNode payload = assertInstanceOf(JsonNode.class, envelope.payload());
+        assertEquals(event.getAggregateId().toString(), payload.get("paymentId").asString());
+        assertNotNull(payload.get("bookingId").asString());
+
         assertNotNull(event.getSentAt());
+        assertNull(event.getDeadLetteredAt());
         assertEquals(0, event.getRetryCount());
     }
 
@@ -74,6 +91,39 @@ class PaymentOutboxRelayTest {
         relay(1).publishPending();
         assertNotNull(event.getDeadLetteredAt());
         verify(kafka).send(eq("payment.events.v1.dlq"), eq(event.getAggregateId().toString()), eq("{broken"));
+    }
+
+    @Test void boundedRetryIncrementsRetryCountAndRoutesToDlqOnMaxAttempts() {
+        var event = event();
+        when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc()).thenReturn(List.of(event));
+        when(publisher.publish(eq("payment.events.v1"), any(DomainEvent.class)))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
+        when(kafka.send(eq("payment.events.v1.dlq"), eq(event.getAggregateId().toString()), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        var relay = relay(2);
+
+        // Attempt 1 -> fails, increments retryCount, NOT dead-lettered yet
+        relay.publishPending();
+        assertEquals(1, event.getRetryCount());
+        assertNull(event.getSentAt());
+        assertNull(event.getDeadLetteredAt());
+        assertNotNull(event.getLastError());
+        verify(kafka, never()).send(eq("payment.events.v1.dlq"), anyString(), anyString());
+
+        // Attempt 2 (maxAttempts = 2) -> fails, routes to DLQ and marks deadLetteredAt
+        relay.publishPending();
+        assertEquals(2, event.getRetryCount());
+        assertNull(event.getSentAt());
+        assertNotNull(event.getDeadLetteredAt());
+
+        verify(publisher, times(2)).publish(eq("payment.events.v1"), any(DomainEvent.class));
+        ArgumentCaptor<String> dlqCaptor = ArgumentCaptor.forClass(String.class);
+        verify(kafka, times(1)).send(eq("payment.events.v1.dlq"), eq(event.getAggregateId().toString()), dlqCaptor.capture());
+
+        JsonNode dlqEnvelope = json.readTree(dlqCaptor.getValue());
+        assertEquals(event.getEventId().toString(), dlqEnvelope.get("eventId").asString());
+        assertEquals(event.getAggregateId().toString(), dlqEnvelope.get("aggregateId").asString());
     }
 
     private PaymentOutboxRelay relay(int attempts) {

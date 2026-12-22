@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.KafkaException;
+import com.ticketflow.kafka.exceptions.InvalidEventException;
 import com.ticketflow.kafka.model.DomainEvent;
 import com.ticketflow.kafka.producer.DomainEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -53,9 +54,9 @@ public class EventOutboxRelay {
             event.markSent(Instant.now());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException | KafkaException ex) {
+        } catch (ExecutionException | TimeoutException | KafkaException | InvalidEventException ex) {
             log.warn("Kafka did not acknowledge outbox event {}. It will be retried. {}",
-                    event.getEventId(), ex.toString());
+                    event.getEventId(), ex.getClass().getSimpleName());
         }
     }
 }

@@ -7,7 +7,6 @@ import com.networknt.schema.SpecVersion;
 import com.ticketflow.kafka.exceptions.InvalidEventException;
 import java.io.InputStream;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -67,7 +66,8 @@ public final class DomainEventValidator {
             errors = schema.validate(node.path("payload"));
             if (!errors.isEmpty()) throw new InvalidEventException("Invalid payload for " + type + ": " + errors);
             String aggregateField = AGGREGATE_FIELDS.get(type);
-            if (!node.path("aggregateId").asText().equals(node.path("payload").path(aggregateField).asText()))
+            if (!UUID.fromString(node.path("aggregateId").asText())
+                    .equals(UUID.fromString(node.path("payload").path(aggregateField).asText())))
                 throw new InvalidEventException("aggregateId differs from payload." + aggregateField);
         } catch (InvalidEventException ex) {
             throw ex;

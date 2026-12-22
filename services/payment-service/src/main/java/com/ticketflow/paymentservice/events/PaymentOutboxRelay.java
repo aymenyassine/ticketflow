@@ -6,15 +6,12 @@ import com.ticketflow.kafka.model.DomainEvent;
 import com.ticketflow.kafka.producer.DomainEventPublisher;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -26,8 +23,6 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnProperty(name = "ticketflow.payment-outbox.enabled", havingValue = "true", matchIfMissing = true)
 public class PaymentOutboxRelay {
     private static final Logger log = LoggerFactory.getLogger(PaymentOutboxRelay.class);
-    private static final String DEFAULT_DLQ_TOPIC = "payment.events.v1.dlq";
-    private static final int DEFAULT_MAX_ATTEMPTS = 5;
 
     private final PaymentOutboxRepo outbox;
     private final DomainEventPublisher publisher;
@@ -36,15 +31,6 @@ public class PaymentOutboxRelay {
     private final String topic;
     private final String dlqTopic;
     private final int maxAttempts;
-
-    public PaymentOutboxRelay(
-            PaymentOutboxRepo outbox,
-            DomainEventPublisher publisher,
-            KafkaTemplate<String, String> kafka,
-            JsonMapper json,
-            String topic) {
-        this(outbox, publisher, kafka, json, topic, DEFAULT_DLQ_TOPIC, DEFAULT_MAX_ATTEMPTS);
-    }
 
     @Autowired
     public PaymentOutboxRelay(

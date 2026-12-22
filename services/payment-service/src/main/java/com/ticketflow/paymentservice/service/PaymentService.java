@@ -9,7 +9,6 @@ import com.ticketflow.paymentservice.dto.WebhookProviderPayload;
 import com.ticketflow.paymentservice.entities.PaymentAttempt;
 import com.ticketflow.paymentservice.entities.PaymentOutboxEvent;
 import com.ticketflow.paymentservice.entities.PaymentStatus;
-import com.ticketflow.paymentservice.entities.ProcessedSagaEvent;
 import com.ticketflow.paymentservice.entities.Refund;
 import com.ticketflow.paymentservice.entities.WebhookDelivery;
 import com.ticketflow.paymentservice.events.PaymentFailedEvent;
@@ -20,7 +19,6 @@ import com.ticketflow.paymentservice.exceptions.ResourceNotFoundException;
 import com.ticketflow.paymentservice.provider.PaymentProvider;
 import com.ticketflow.paymentservice.repos.PaymentOutboxRepo;
 import com.ticketflow.paymentservice.repos.PaymentRepo;
-import com.ticketflow.paymentservice.repos.ProcessedSagaEventRepo;
 import com.ticketflow.paymentservice.repos.RefundRepo;
 import com.ticketflow.paymentservice.repos.WebhookDeliveryRepo;
 import feign.FeignException;
@@ -53,7 +51,7 @@ public class PaymentService {
 
     private final PaymentRepo paymentRepo;
     private final RefundRepo refundRepo;
-    private final ProcessedSagaEventRepo processedEvents;
+    private final ProcessedSagaEventClaim sagaClaim;
     private final WebhookDeliveryRepo webhookDeliveryRepo;
     private final PaymentOutboxRepo outboxRepo;
     private final BookingPaymentFeignClient bookingClient;
@@ -65,7 +63,7 @@ public class PaymentService {
     public PaymentService(
             PaymentRepo paymentRepo,
             RefundRepo refundRepo,
-            ProcessedSagaEventRepo processedEvents,
+            ProcessedSagaEventClaim sagaClaim,
             WebhookDeliveryRepo webhookDeliveryRepo,
             PaymentOutboxRepo outboxRepo,
             BookingPaymentFeignClient bookingClient,
@@ -75,7 +73,7 @@ public class PaymentService {
             @Value("${ticketflow.payment.default-currency:EUR}") String defaultCurrency) {
         this.paymentRepo = paymentRepo;
         this.refundRepo = refundRepo;
-        this.processedEvents = processedEvents;
+        this.sagaClaim = sagaClaim;
         this.webhookDeliveryRepo = webhookDeliveryRepo;
         this.outboxRepo = outboxRepo;
         this.bookingClient = bookingClient;
@@ -265,10 +263,7 @@ public class PaymentService {
             String eventType,
             UUID bookingId,
             UUID correlationId) {
-        if (processedEvents.existsById(eventId)) {
-            return false;
-        }
-        processedEvents.saveAndFlush(new ProcessedSagaEvent(eventId, eventType));
+        if (!sagaClaim.claim(eventId, eventType)) return false;
 
         if ("BookingCancelled".equals(eventType) || "BookingExpired".equals(eventType)) {
             List<PaymentAttempt> attempts = paymentRepo.findByBookingIdOrderByCreatedAtDesc(bookingId);

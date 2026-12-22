@@ -324,3 +324,7 @@ To be defined (MIT recommended for an educational project).
 ## Author
 
 **AHAIDOUS Khadija**   | [GitHub](https://github.com/kahaidous>) · [LinkedIn](https://www.linkedin.com/in/khadijaahaidous)
+
+## Kafka TF-018
+
+Le module [`kafka-common`](kafka-common/README.md) fournit l'enveloppe DomainEvent, la validation des schémas, les topics, le publisher et le reader utilisés par Event et Payment. Les relais Outbox conservent les événements jusqu'à acquittement Kafka. Voir son README pour les propriétés, les tests et le rejeu DLQ.

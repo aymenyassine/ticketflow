@@ -26,8 +26,9 @@ public class BookingInternalController {
     }
 
     @PostMapping("/{id}/confirm")
-    public BookingSummaryResponse confirm(@PathVariable UUID id) {
-        return service.confirm(id);
+    public BookingSummaryResponse confirm(@PathVariable UUID id,
+            @RequestParam(required = false) UUID paymentId) {
+        return service.confirm(id, paymentId);
     }
 
     @PostMapping("/{id}/expire")

@@ -12,3 +12,9 @@ eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+
+ticketflow:
+  booking:
+    token-uri: ${TICKETFLOW_BOOKING_TOKEN_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}
+    client-id: ${TICKETFLOW_BOOKING_CLIENT_ID:booking-service}
+    client-secret: ${TICKETFLOW_BOOKING_CLIENT_SECRET:}

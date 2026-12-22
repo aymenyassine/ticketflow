@@ -1,6 +1,10 @@
 package com.example.booking_service.service;
 
 import com.example.booking_service.client.EventCatalogueFeignClient;
+import com.example.booking_service.client.EventInventoryFeignClient;
+import com.example.booking_service.client.ServiceTokenProvider;
+import com.example.booking_service.client.dto.InventoryHoldRequest;
+import com.example.booking_service.client.dto.InventoryHoldView;
 import com.example.booking_service.client.dto.EventView;
 import com.example.booking_service.dto.*;
 import com.example.booking_service.entities.*;
@@ -15,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -25,12 +30,19 @@ public class BookingService {
     private final BookingRepo bookings;
     private final SeatInventoryRepo seats;
     private final EventCatalogueFeignClient events;
+    private final EventInventoryFeignClient inventory;
+    private final ServiceTokenProvider serviceTokens;
+    @Value("${ticketflow.booking.distributed-inventory:true}")
+    private boolean distributedInventoryEnabled;
 
     public BookingService(BookingRepo bookings, SeatInventoryRepo seats,
-            EventCatalogueFeignClient events) {
+            EventCatalogueFeignClient events, EventInventoryFeignClient inventory,
+            ServiceTokenProvider serviceTokens) {
         this.bookings = bookings;
         this.seats = seats;
         this.events = events;
+        this.inventory = inventory;
+        this.serviceTokens = serviceTokens;
     }
 
     public BookingResponse create(BookingRequest request, Long ownerId) {
@@ -39,6 +51,10 @@ public class BookingService {
     }
 
     public BookingResponse create(CreateBookingRequest request, Long ownerId) {
+        return create(request, ownerId, false);
+    }
+
+    public BookingResponse create(CreateBookingRequest request, Long ownerId, boolean distributedInventory) {
         if (request.customerId() != null && !ownerId.equals(request.customerId()))
             throw new ResourceNotFoundException("Customer", request.customerId());
 
@@ -69,6 +85,11 @@ public class BookingService {
 
         List<ResolvedLine> resolvedLines = resolvePricedLines(event, requestedLines, now);
 
+        if (distributedInventory && distributedInventoryEnabled
+                && requestedLines.stream().allMatch(line -> line.tierId() != null)) {
+            return createWithEventInventory(request, ownerId, event, resolvedLines, idempotencyKey);
+        }
+
         SeatInventory inventory = seats.findById(event.id())
                 .orElseGet(() -> new SeatInventory(event.id(), event.capacity()));
         inventory.reserve(totalQuantity);
@@ -83,6 +104,50 @@ public class BookingService {
         }
         Booking saved = bookings.saveAndFlush(booking);
         return BookingResponse.from(saved);
+    }
+
+    private BookingResponse createWithEventInventory(CreateBookingRequest request, Long ownerId,
+            EventView event, List<ResolvedLine> resolvedLines, String idempotencyKey) {
+        UUID bookingId = UUID.randomUUID();
+        String authorization = serviceTokens.authorizationHeader();
+        String holdKeyBase = idempotencyKey == null ? "booking-" + bookingId : idempotencyKey;
+        List<InventoryHoldView> holds = new ArrayList<>();
+        try {
+            for (int i = 0; i < resolvedLines.size(); i++) {
+                ResolvedLine line = resolvedLines.get(i);
+                InventoryHoldView hold = inventory.hold(event.id(), authorization,
+                        holdKeyBase + "-line-" + i,
+                        new InventoryHoldRequest(bookingId, line.tierId(), line.quantity()));
+                holds.add(hold);
+            }
+
+            int quantity = holds.stream().mapToInt(InventoryHoldView::quantity).sum();
+            Instant expiresAt = holds.stream().map(InventoryHoldView::expiresAt)
+                    .filter(java.util.Objects::nonNull).min(Instant::compareTo).orElse(null);
+            InventoryHoldView first = holds.getFirst();
+            Booking booking = new Booking(bookingId, ownerId, event.id(), first.title(), quantity,
+                    first.unitPrice(), idempotencyKey, expiresAt);
+            for (int i = 0; i < holds.size(); i++) {
+                InventoryHoldView hold = holds.get(i);
+                ResolvedLine requested = resolvedLines.get(i);
+                booking.addLine(hold.eventId(), hold.tierId(), hold.holdId(), hold.quantity(),
+                        hold.unitPrice(), hold.title(), requested.tierLabel());
+            }
+            return BookingResponse.from(bookings.saveAndFlush(booking));
+        } catch (RuntimeException failure) {
+            releaseHolds(event.id(), authorization, holds);
+            throw failure;
+        }
+    }
+
+    private void releaseHolds(UUID eventId, String authorization, List<InventoryHoldView> holds) {
+        for (InventoryHoldView hold : holds) {
+            try {
+                inventory.release(eventId, hold.holdId(), authorization);
+            } catch (RuntimeException ignored) {
+                // Event expiration remains the safety net; keep the original failure.
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -108,20 +173,54 @@ public class BookingService {
     }
 
     public BookingResponse cancel(UUID id, Long ownerId) {
+        return cancel(id, ownerId, false);
+    }
+
+    public BookingResponse cancel(UUID id, Long ownerId, boolean distributedInventory) {
         Booking booking = find(id, ownerId);
+        boolean hasDistributedHolds = distributedInventory && !booking.getLines().isEmpty()
+                && booking.getLines().stream().anyMatch(line -> line.getInventoryHoldId() != null);
+        if (hasDistributedHolds) {
+            String authorization = serviceTokens.authorizationHeader();
+            for (BookingLine line : booking.getLines()) {
+                if (line.getInventoryHoldId() != null) {
+                    inventory.release(line.getEventId(), line.getInventoryHoldId(), authorization);
+                }
+            }
+        }
         booking.cancel();
-        SeatInventory inventory = seats.findById(booking.getEventId())
-                .orElseThrow(() -> new BusinessRuleException("Seat inventory not found"));
-        inventory.release(booking.getQuantity());
-        seats.saveAndFlush(inventory);
+        if (!hasDistributedHolds) {
+            SeatInventory inventory = seats.findById(booking.getEventId())
+                    .orElseThrow(() -> new BusinessRuleException("Seat inventory not found"));
+            inventory.release(booking.getQuantity());
+            seats.saveAndFlush(inventory);
+        }
         return BookingResponse.from(bookings.saveAndFlush(booking));
     }
 
     public BookingSummaryResponse confirm(UUID id) {
+        return confirm(id, null);
+    }
+
+    public BookingSummaryResponse confirm(UUID id, UUID paymentId) {
         Booking booking = bookings.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
         if (booking.isExpiredAt(Instant.now())) {
             throw new BusinessRuleException("Booking has expired");
+        }
+        if (!booking.getLines().isEmpty() && booking.getLines().stream()
+                .anyMatch(line -> line.getInventoryHoldId() != null)) {
+            if (paymentId == null) {
+                throw new BusinessRuleException("A paymentId is required to commit the Event inventory hold");
+            }
+            String authorization = serviceTokens.authorizationHeader();
+            String commitKey = "booking-commit-" + booking.getId() + "-" + paymentId;
+            for (BookingLine line : booking.getLines()) {
+                if (line.getInventoryHoldId() != null) {
+                    inventory.commit(line.getEventId(), line.getInventoryHoldId(), authorization, commitKey,
+                            new com.example.booking_service.client.dto.InventoryCommitRequest(booking.getId(), paymentId));
+                }
+            }
         }
         booking.confirm();
         return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
@@ -131,10 +230,12 @@ public class BookingService {
         Booking booking = bookings.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
         booking.expire();
-        seats.findById(booking.getEventId()).ifPresent(inventory -> {
-            inventory.release(booking.getQuantity());
-            seats.saveAndFlush(inventory);
-        });
+        if (booking.getLines().stream().noneMatch(line -> line.getInventoryHoldId() != null)) {
+            seats.findById(booking.getEventId()).ifPresent(inventory -> {
+                inventory.release(booking.getQuantity());
+                seats.saveAndFlush(inventory);
+            });
+        }
         return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
     }
 

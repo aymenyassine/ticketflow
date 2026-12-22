@@ -14,6 +14,8 @@
     <description>TicketFlow payment service</description>
 
     <dependencies>
+        <dependency><groupId>org.springframework.kafka</groupId><artifactId>spring-kafka-test</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>com.ticketflow</groupId><artifactId>kafka-common</artifactId><version>${project.version}</version></dependency>
         <dependency>
             <groupId>com.ticketflow</groupId>
             <artifactId>security-common</artifactId>

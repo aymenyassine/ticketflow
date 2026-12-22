@@ -7,7 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.KafkaException;
-import org.springframework.kafka.core.KafkaTemplate;
+import com.ticketflow.kafka.model.DomainEvent;
+import com.ticketflow.kafka.producer.DomainEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
@@ -25,14 +26,14 @@ public class EventOutboxRelay {
     private static final Logger log = LoggerFactory.getLogger(EventOutboxRelay.class);
 
     private final OutboxEventRepo outbox;
-    private final KafkaTemplate<String, String> kafka;
+    private final DomainEventPublisher publisher;
     private final JsonMapper json;
     private final String topic;
 
-    public EventOutboxRelay(OutboxEventRepo outbox, KafkaTemplate<String, String> kafka, JsonMapper json,
+    public EventOutboxRelay(OutboxEventRepo outbox, DomainEventPublisher publisher, JsonMapper json,
                             @Value("${ticketflow.event-outbox.topic:event.events.v1}") String topic) {
         this.outbox = outbox;
-        this.kafka = kafka;
+        this.publisher = publisher;
         this.json = json;
         this.topic = topic;
     }
@@ -44,17 +45,10 @@ public class EventOutboxRelay {
     }
 
     private void send(OutboxEvent event) {
-        var envelope = json.createObjectNode()
-                .put("eventId", event.getEventId().toString())
-                .put("eventType", event.getEventType())
-                .put("version", event.getVersion())
-                .put("occurredAtUtc", event.getOccurredAtUtc().toString())
-                .put("aggregateId", event.getAggregateId().toString())
-                .put("correlationId", event.getCorrelationId().toString());
-        envelope.set("payload", json.readTree(event.getPayload()));
-
         try {
-            kafka.send(topic, event.getAggregateId().toString(), json.writeValueAsString(envelope))
+            var envelope = DomainEvent.fromOutbox(event.getEventId(), event.getEventType(), event.getVersion(),
+                    event.getOccurredAtUtc(), event.getAggregateId(), event.getCorrelationId(), json.readTree(event.getPayload()));
+            publisher.publish(topic, envelope)
                     .get(8, TimeUnit.SECONDS);
             event.markSent(Instant.now());
         } catch (InterruptedException ex) {

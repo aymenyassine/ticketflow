@@ -2,6 +2,8 @@ package com.ticketflow.paymentservice.events;
 
 import com.ticketflow.paymentservice.entities.PaymentOutboxEvent;
 import com.ticketflow.paymentservice.repos.PaymentOutboxRepo;
+import com.ticketflow.kafka.model.DomainEvent;
+import com.ticketflow.kafka.producer.DomainEventPublisher;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -28,6 +30,7 @@ public class PaymentOutboxRelay {
     private static final int DEFAULT_MAX_ATTEMPTS = 5;
 
     private final PaymentOutboxRepo outbox;
+    private final DomainEventPublisher publisher;
     private final KafkaTemplate<String, String> kafka;
     private final JsonMapper json;
     private final String topic;
@@ -36,21 +39,24 @@ public class PaymentOutboxRelay {
 
     public PaymentOutboxRelay(
             PaymentOutboxRepo outbox,
+            DomainEventPublisher publisher,
             KafkaTemplate<String, String> kafka,
             JsonMapper json,
             String topic) {
-        this(outbox, kafka, json, topic, DEFAULT_DLQ_TOPIC, DEFAULT_MAX_ATTEMPTS);
+        this(outbox, publisher, kafka, json, topic, DEFAULT_DLQ_TOPIC, DEFAULT_MAX_ATTEMPTS);
     }
 
     @Autowired
     public PaymentOutboxRelay(
             PaymentOutboxRepo outbox,
+            DomainEventPublisher publisher,
             KafkaTemplate<String, String> kafka,
             JsonMapper json,
             @Value("${ticketflow.payment-outbox.topic:payment.events.v1}") String topic,
             @Value("${ticketflow.payment-outbox.dlq-topic:payment.events.v1.dlq}") String dlqTopic,
             @Value("${ticketflow.payment-outbox.max-attempts:5}") int maxAttempts) {
         this.outbox = outbox;
+        this.publisher = publisher;
         this.kafka = kafka;
         this.json = json;
         this.topic = topic;
@@ -64,34 +70,25 @@ public class PaymentOutboxRelay {
         List<PaymentOutboxEvent> pending =
                 outbox.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc();
         for (PaymentOutboxEvent event : pending) {
-            if (!send(event)) {
-                break;
-            }
+            send(event);
         }
     }
 
     private boolean send(PaymentOutboxEvent event) {
-        var envelope = json.createObjectNode()
-                .put("eventId", event.getEventId().toString())
-                .put("eventType", event.getEventType())
-                .put("version", event.getVersion())
-                .put("occurredAtUtc", event.getOccurredAtUtc().toString())
-                .put("aggregateId", event.getAggregateId().toString())
-                .put("correlationId", event.getCorrelationId().toString());
-        envelope.set("payload", json.readTree(event.getPayloadJson()));
-
         String key = event.getAggregateId().toString();
-        String serialized = json.writeValueAsString(envelope);
-
+        String original = event.getPayloadJson();
         try {
-            kafka.send(topic, key, serialized).get(8, TimeUnit.SECONDS);
+            var envelope = DomainEvent.fromOutbox(event.getEventId(), event.getEventType(), event.getVersion(),
+                    event.getOccurredAtUtc(), event.getAggregateId(), event.getCorrelationId(), json.readTree(event.getPayloadJson()));
+            original = json.writeValueAsString(envelope);
+            publisher.publish(topic, envelope).get(8, TimeUnit.SECONDS);
             event.markSent(Instant.now());
             return true;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return false;
-        } catch (ExecutionException | TimeoutException | KafkaException ex) {
-            String error = ex.getMessage() != null ? ex.getMessage() : ex.toString();
+        } catch (Exception ex) {
+            String error = ex.getClass().getSimpleName();
             int attempts = event.recordFailure(error);
             if (attempts >= maxAttempts) {
                 log.error(
@@ -100,9 +97,14 @@ public class PaymentOutboxRelay {
                         maxAttempts,
                         dlqTopic,
                         error);
-                publishToDlqBestEffort(event.getEventId(), key, serialized);
-                event.markDeadLettered(Instant.now(), error);
-                return true;
+                try {
+                    kafka.send(dlqTopic, key, original).get(5, TimeUnit.SECONDS);
+                    event.markDeadLettered(Instant.now(), error);
+                    return true;
+                } catch (Exception dlqFailure) {
+                    log.warn("DLQ publication not acknowledged for eventId={} topic={}", event.getEventId(), dlqTopic);
+                    return false;
+                }
             }
             log.warn(
                     "Kafka did not acknowledge payment outbox event {} (attempt {}/{}). It will be retried. {}",
@@ -114,14 +116,4 @@ public class PaymentOutboxRelay {
         }
     }
 
-    private void publishToDlqBestEffort(java.util.UUID eventId, String key, String serialized) {
-        try {
-            kafka.send(dlqTopic, key, serialized).get(5, TimeUnit.SECONDS);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            log.warn("Interrupted while publishing payment outbox event {} to DLQ {}", eventId, dlqTopic);
-        } catch (Exception ex) {
-            log.warn("Failed to publish payment outbox event {} to DLQ {}: {}", eventId, dlqTopic, ex.toString());
-        }
-    }
 }

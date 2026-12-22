@@ -1,25 +1,43 @@
 package com.example.booking_service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-import com.example.booking_service.client.EventInventoryFeignClient;
+import com.example.booking_service.client.CustomerFeignClient;
 import com.example.booking_service.client.EventCatalogueFeignClient;
+import com.example.booking_service.client.EventInventoryFeignClient;
 import com.example.booking_service.client.ServiceTokenProvider;
+import com.example.booking_service.client.dto.CustomerEligibilityView;
+import com.example.booking_service.client.dto.EventView;
+import com.example.booking_service.client.dto.InventoryCommitRequest;
 import com.example.booking_service.client.dto.InventoryHoldRequest;
 import com.example.booking_service.client.dto.InventoryHoldView;
-import com.example.booking_service.client.dto.InventoryCommitRequest;
+import com.example.booking_service.controllers.BookingController;
 import com.example.booking_service.dto.CreateBookingRequest;
 import com.example.booking_service.entities.Booking;
 import com.example.booking_service.entities.BookingStatus;
+import com.example.booking_service.exceptions.BusinessRuleException;
 import com.example.booking_service.repos.BookingRepo;
 import com.example.booking_service.repos.SeatInventoryRepo;
 import com.example.booking_service.service.BookingService;
+import feign.FeignException;
+import feign.Request;
+import feign.RequestTemplate;
+import feign.Response;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,8 +55,10 @@ class BookingTf013Test {
     @Mock EventCatalogueFeignClient events;
     @Mock EventInventoryFeignClient inventory;
     @Mock ServiceTokenProvider tokens;
+    @Mock CustomerFeignClient customers;
 
     private BookingService service;
+    private BookingController controller;
     private UUID eventId;
     private UUID tierId;
 
@@ -45,12 +66,13 @@ class BookingTf013Test {
     void setUp() {
         service = new BookingService(bookings, seats, events, inventory, tokens);
         ReflectionTestUtils.setField(service, "distributedInventoryEnabled", true);
+        controller = new BookingController(service, customers);
         eventId = UUID.randomUUID();
         tierId = UUID.randomUUID();
     }
 
     @Test
-    void createsBookingFromEventHoldSnapshot() {
+    void createsBookingFromEventHoldSnapshotAndCommitsPerHoldId() {
         stubServiceToken();
         stubPublishedEvent();
         UUID holdId = UUID.randomUUID();
@@ -71,23 +93,52 @@ class BookingTf013Test {
         verify(inventory).hold(eq(eventId), eq("Bearer service-token"), eq("tf013-key-line-0"),
                 any(InventoryHoldRequest.class));
         verifyNoInteractions(seats);
+
+        UUID paymentId = UUID.randomUUID();
+        Booking saved = new Booking(response.id(), 7L, eventId, "Concert", 2,
+                new BigDecimal("198.00"), "tf013-key", Instant.now().plusSeconds(900));
+        saved.addLine(eventId, tierId, holdId, 2, new BigDecimal("99.00"), "Concert", "VIP");
+        when(bookings.findById(response.id())).thenReturn(Optional.of(saved));
+        when(bookings.saveAndFlush(saved)).thenReturn(saved);
+
+        var confirmed = service.confirm(response.id(), paymentId);
+
+        assertEquals(BookingStatus.CONFIRMED, confirmed.status());
+        verify(inventory).commit(eq(eventId), eq(holdId), eq("Bearer service-token"),
+                eq("booking-commit-" + response.id() + "-" + paymentId + "-" + holdId),
+                eq(new InventoryCommitRequest(response.id(), paymentId)));
     }
 
     @Test
-    void releasesEventHoldWhenBookingPersistenceFails() {
+    void rejectsSuspendedOrIneligibleCustomerWithoutCallingHold() {
+        Jwt jwt = mock(Jwt.class);
+        when(jwt.getTokenValue()).thenReturn("client-token");
+        when(customers.eligibility("Bearer client-token"))
+                .thenReturn(new CustomerEligibilityView(7L, false, false));
+
+        assertThrows(BusinessRuleException.class,
+                () -> controller.create(jwt, "tf013-suspended",
+                        new CreateBookingRequest(null, eventId, tierId, 1, null, null)));
+
+        verifyNoInteractions(inventory, events, bookings);
+    }
+
+    @Test
+    void conflictFromInventoryHoldDoesNotPersistBooking() {
         stubServiceToken();
         stubPublishedEvent();
-        UUID holdId = UUID.randomUUID();
+        Request req = Request.create(Request.HttpMethod.POST, "/internal/v1/events/" + eventId + "/inventory/holds",
+                Collections.emptyMap(), null, StandardCharsets.UTF_8, new RequestTemplate());
+        FeignException conflict = FeignException.errorStatus("hold",
+                Response.builder().status(409).reason("Conflict").request(req).headers(Collections.emptyMap()).build());
         when(inventory.hold(any(), anyString(), anyString(), any(InventoryHoldRequest.class)))
-                .thenReturn(new InventoryHoldView(holdId, eventId, tierId, "Event", 1,
-                        BigDecimal.TEN, BigDecimal.TEN, "MAD", Instant.now().plusSeconds(900)));
-        when(bookings.saveAndFlush(any(Booking.class))).thenThrow(new IllegalStateException("database down"));
+                .thenThrow(conflict);
 
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> service.create(new CreateBookingRequest(null, eventId, tierId, 1, "tf013-failure", null),
+        assertThrows(FeignException.Conflict.class,
+                () -> service.create(new CreateBookingRequest(null, eventId, tierId, 1, "tf013-conflict", null),
                         7L, true));
 
-        verify(inventory).release(eventId, holdId, "Bearer service-token");
+        verify(bookings, never()).saveAndFlush(any(Booking.class));
     }
 
     @Test
@@ -106,24 +157,41 @@ class BookingTf013Test {
     }
 
     @Test
-    void commitsEventHoldAfterPayment() {
+    void releasesEventHoldWhenBookingPersistenceFailsAndDoesNotMaskOriginalException() {
+        stubServiceToken();
+        stubPublishedEvent();
+        UUID holdId = UUID.randomUUID();
+        when(inventory.hold(any(), anyString(), anyString(), any(InventoryHoldRequest.class)))
+                .thenReturn(new InventoryHoldView(holdId, eventId, tierId, "Event", 1,
+                        BigDecimal.TEN, BigDecimal.TEN, "MAD", Instant.now().plusSeconds(900)));
+        when(bookings.saveAndFlush(any(Booking.class))).thenThrow(new IllegalStateException("database down"));
+        doThrow(new RuntimeException("release failed"))
+                .when(inventory).release(eventId, holdId, "Bearer service-token");
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.create(new CreateBookingRequest(null, eventId, tierId, 1, "tf013-failure", null),
+                        7L, true));
+
+        assertEquals("database down", thrown.getMessage());
+        verify(inventory).release(eventId, holdId, "Bearer service-token");
+    }
+
+    @Test
+    void cancelWithDistributedHoldsReleasesInventory() {
         stubServiceToken();
         UUID bookingId = UUID.randomUUID();
         UUID holdId = UUID.randomUUID();
-        UUID paymentId = UUID.randomUUID();
         Booking booking = new Booking(bookingId, 7L, eventId, "Concert", 1,
-                new BigDecimal("99.00"), "tf013-commit", Instant.now().plusSeconds(900));
+                new BigDecimal("99.00"), "tf013-cancel", Instant.now().plusSeconds(900));
         booking.addLine(eventId, tierId, holdId, 1, new BigDecimal("99.00"), "Concert", "VIP");
-        when(bookings.findById(bookingId)).thenReturn(Optional.of(booking));
+        when(bookings.findByIdAndCustomerId(bookingId, 7L)).thenReturn(Optional.of(booking));
         when(bookings.saveAndFlush(booking)).thenReturn(booking);
 
-        var response = service.confirm(bookingId, paymentId);
+        var response = service.cancel(bookingId, 7L, true);
 
-        assertEquals(BookingStatus.CONFIRMED, response.status());
-        verify(inventory).commit(eq(eventId), eq(holdId), eq("Bearer service-token"),
-                eq("booking-commit-" + bookingId + "-" + paymentId),
-                eq(new InventoryCommitRequest(bookingId, paymentId)));
-        verify(bookings).saveAndFlush(booking);
+        assertEquals(BookingStatus.CANCELLED, response.status());
+        verify(inventory).release(eventId, holdId, "Bearer service-token");
+        verifyNoInteractions(seats);
     }
 
     private void stubServiceToken() {
@@ -131,9 +199,9 @@ class BookingTf013Test {
     }
 
     private void stubPublishedEvent() {
-        when(events.getPublished(eventId)).thenReturn(new com.example.booking_service.client.dto.EventView(
+        when(events.getPublished(eventId)).thenReturn(new EventView(
                 eventId, "Concert", Instant.now().plusSeconds(3600), new BigDecimal("80.00"), 100,
-                "PUBLISHED", java.util.List.of(new com.example.booking_service.client.dto.EventView.TierView(
+                "PUBLISHED", List.of(new EventView.TierView(
                         tierId, "VIP", new BigDecimal("80.00"), 100, 4,
                         Instant.now().minusSeconds(60), Instant.now().plusSeconds(1800)))));
     }

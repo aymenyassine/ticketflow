@@ -73,7 +73,7 @@ resilience4j:
     instances:
       EventCatalogueFeignClientgetPublishedUUID:
         baseConfig: default
-      EventInventoryFeignClientholdUUIDUUIDStringInventoryHoldRequest:
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
         baseConfig: default
       EventInventoryFeignClientreleaseUUIDUUIDString:
         baseConfig: default

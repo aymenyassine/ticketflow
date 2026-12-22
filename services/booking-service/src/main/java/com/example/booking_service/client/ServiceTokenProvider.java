@@ -1,45 +1,87 @@
 package com.example.booking_service.client;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 
-/** Obtains the booking-service client-credentials token used by Event inventory. */
+/** Obtains and caches the booking-service client-credentials token used by Event inventory. */
 @Component
 public class ServiceTokenProvider {
+    private static final long REFRESH_SKEW_SECONDS = 30;
+    private static final long DEFAULT_EXPIRES_IN_SECONDS = 60;
+
     private final RestClient restClient;
     private final String tokenUri;
     private final String clientId;
     private final String clientSecret;
+    private volatile CachedToken cachedToken;
 
     public ServiceTokenProvider(
             @Value("${ticketflow.booking.token-uri:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}") String tokenUri,
             @Value("${ticketflow.booking.client-id:booking-service}") String clientId,
             @Value("${ticketflow.booking.client-secret:}") String clientSecret) {
-        this.restClient = RestClient.create();
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
+        requestFactory.setReadTimeout(Duration.ofSeconds(3));
+        this.restClient = RestClient.builder().requestFactory(requestFactory).build();
         this.tokenUri = tokenUri;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
     }
 
     public String authorizationHeader() {
-        if (clientSecret == null || clientSecret.isBlank()) {
-            throw new IllegalStateException("booking-service client secret is not configured");
+        CachedToken current = cachedToken;
+        Instant now = Instant.now();
+        if (current != null && now.isBefore(current.refreshAt())) {
+            return current.header();
         }
-        var form = new LinkedMultiValueMap<String, String>();
-        form.add("grant_type", "client_credentials");
-        form.add("client_id", clientId);
-        form.add("client_secret", clientSecret);
-        Map<?, ?> response = restClient.post().uri(tokenUri)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form).retrieve().body(Map.class);
-        Object token = response == null ? null : response.get("access_token");
-        if (token == null || token.toString().isBlank()) {
-            throw new IllegalStateException("Keycloak did not return a booking-service access token");
+        synchronized (this) {
+            current = cachedToken;
+            now = Instant.now();
+            if (current != null && now.isBefore(current.refreshAt())) {
+                return current.header();
+            }
+            if (clientSecret == null || clientSecret.isBlank()) {
+                throw new IllegalStateException("booking-service client secret is not configured");
+            }
+            var form = new LinkedMultiValueMap<String, String>();
+            form.add("grant_type", "client_credentials");
+            form.add("client_id", clientId);
+            form.add("client_secret", clientSecret);
+            Map<?, ?> response = restClient.post().uri(tokenUri)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form).retrieve().body(Map.class);
+            Object token = response == null ? null : response.get("access_token");
+            if (token == null || token.toString().isBlank()) {
+                throw new IllegalStateException("Keycloak did not return a booking-service access token");
+            }
+            long expiresIn = parseExpiresIn(response.get("expires_in"));
+            long refreshDelay = Math.max(1, expiresIn - REFRESH_SKEW_SECONDS);
+            String header = "Bearer " + token;
+            cachedToken = new CachedToken(header, now.plusSeconds(refreshDelay));
+            return header;
         }
-        return "Bearer " + token;
     }
+
+    private static long parseExpiresIn(Object raw) {
+        if (raw instanceof Number number) {
+            return Math.max(1, number.longValue());
+        }
+        if (raw != null) {
+            try {
+                return Math.max(1, Long.parseLong(raw.toString()));
+            } catch (NumberFormatException ignored) {
+                return DEFAULT_EXPIRES_IN_SECONDS;
+            }
+        }
+        return DEFAULT_EXPIRES_IN_SECONDS;
+    }
+
+    private record CachedToken(String header, Instant refreshAt) {}
 }

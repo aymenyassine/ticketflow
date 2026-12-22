@@ -3,6 +3,7 @@ package com.example.booking_service.service;
 import com.example.booking_service.client.EventCatalogueFeignClient;
 import com.example.booking_service.client.EventInventoryFeignClient;
 import com.example.booking_service.client.ServiceTokenProvider;
+import com.example.booking_service.client.dto.InventoryCommitRequest;
 import com.example.booking_service.client.dto.InventoryHoldRequest;
 import com.example.booking_service.client.dto.InventoryHoldView;
 import com.example.booking_service.client.dto.EventView;
@@ -18,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class BookingService {
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
     public static final Duration HOLD_TTL = Duration.ofMinutes(15);
 
     private final BookingRepo bookings;
@@ -144,8 +148,9 @@ public class BookingService {
         for (InventoryHoldView hold : holds) {
             try {
                 inventory.release(eventId, hold.holdId(), authorization);
-            } catch (RuntimeException ignored) {
-                // Event expiration remains the safety net; keep the original failure.
+            } catch (RuntimeException ex) {
+                log.warn("Failed compensating inventory release eventId={} holdId={} error={}",
+                        eventId, hold.holdId(), ex.getClass().getSimpleName());
             }
         }
     }
@@ -214,11 +219,11 @@ public class BookingService {
                 throw new BusinessRuleException("A paymentId is required to commit the Event inventory hold");
             }
             String authorization = serviceTokens.authorizationHeader();
-            String commitKey = "booking-commit-" + booking.getId() + "-" + paymentId;
             for (BookingLine line : booking.getLines()) {
                 if (line.getInventoryHoldId() != null) {
+                    String commitKey = "booking-commit-" + booking.getId() + "-" + paymentId + "-" + line.getInventoryHoldId();
                     inventory.commit(line.getEventId(), line.getInventoryHoldId(), authorization, commitKey,
-                            new com.example.booking_service.client.dto.InventoryCommitRequest(booking.getId(), paymentId));
+                            new InventoryCommitRequest(booking.getId(), paymentId));
                 }
             }
         }

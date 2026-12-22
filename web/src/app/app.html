@@ -8,6 +8,9 @@
 
       <nav class="app-nav" aria-label="Navigation principale">
         <a routerLink="/catalog" class="app-nav__link">Catalogue</a>
+        @if (auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])) {
+          <a routerLink="/admin/events" class="app-nav__link">Console Organisateur</a>
+        }
         @if (auth.isAuthenticated()) {
           <span class="app-nav__session">Connecté</span>
         } @else {

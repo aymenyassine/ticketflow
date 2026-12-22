@@ -1,0 +1,615 @@
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  FormArray,
+  FormBuilder,
+  type FormControl,
+  type FormGroup,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, forkJoin, finalize, of, switchMap, tap } from 'rxjs';
+
+import {
+  type AdminEventResponse,
+  type CategoryView,
+  type CreateEventRequest,
+  EventAdminApiService,
+  type EventTierRequest,
+  type UpdateEventRequest,
+  type VenueView,
+} from '../../core/api/event-admin-api.service';
+import { type ApiError, isApiError } from '../../core/api/event-api.service';
+import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+
+interface TierFormControls {
+  readonly name: FormControl<string>;
+  readonly price: FormControl<number>;
+  readonly capacity: FormControl<number>;
+  readonly maxPerOrder: FormControl<number>;
+  readonly salesStart: FormControl<string>;
+  readonly salesEnd: FormControl<string>;
+}
+
+type TierFormGroup = FormGroup<TierFormControls>;
+
+function toDateTimeLocalValue(isoString: string | null): string {
+  if (!isoString) {
+    return '';
+  }
+  const timestamp = Date.parse(isoString);
+  if (Number.isNaN(timestamp)) {
+    return '';
+  }
+  const date = new Date(timestamp);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+}
+
+function toIsoInstantString(rawValue: string): string {
+  const trimmed = rawValue.trim();
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? trimmed : new Date(parsed).toISOString();
+}
+
+function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
+  return isApiError(err)
+    ? err
+    : {
+        kind: 'HTTP_ERROR',
+        status: null,
+        title: 'Erreur inattendue',
+        detail: fallbackDetail,
+      };
+}
+
+@Component({
+  selector: 'app-event-editor',
+  standalone: true,
+  imports: [ReactiveFormsModule, RouterLink, LoadingStateComponent],
+  template: `
+    <div class="editor-page">
+      <nav aria-label="Fil d'Ariane">
+        <a routerLink="/admin/events" class="back-link">← Retour à la console organisateur</a>
+      </nav>
+
+      <header class="editor-header">
+        <h1 class="editor-title">
+          {{ isEditMode() ? "Modifier l'événement" : 'Créer un brouillon' }}
+        </h1>
+        @if (isEditMode()) {
+          <span class="version-pill">Version optimiste : v{{ eventForm.controls.version.value }}</span>
+        }
+      </header>
+
+      @if (loading()) {
+        <app-loading-state
+          mode="loading"
+          title="Chargement du formulaire"
+          message="Récupération des données de l'événement et des référentiels..."
+        />
+      } @else if (loadError(); as fatalError) {
+        <app-loading-state
+          mode="error"
+          [title]="fatalError.title"
+          [message]="fatalError.detail"
+        />
+      } @else {
+        @if (submitError(); as formError) {
+          <div class="error-banner" role="alert">
+            <strong>{{ formError.title }}</strong>
+            <span>{{ formError.detail }}</span>
+          </div>
+        }
+
+        @if (validationMessage(); as clientError) {
+          <div class="error-banner" role="alert">
+            <strong>Validation requise</strong>
+            <span>{{ clientError }}</span>
+          </div>
+        }
+
+        <form [formGroup]="eventForm" (ngSubmit)="onSubmit()" class="editor-form" novalidate>
+          <section class="form-section">
+            <h2 class="section-title">Informations générales</h2>
+
+            <div class="form-grid">
+              <label class="field field--wide">
+                <span>Titre *</span>
+                <input type="text" formControlName="title" maxlength="255" required />
+              </label>
+
+              <label class="field field--wide">
+                <span>Description *</span>
+                <textarea formControlName="description" rows="4" maxlength="2000" required></textarea>
+              </label>
+
+              <label class="field">
+                <span>Lieu référencé (catalogue)</span>
+                <select formControlName="venueId">
+                  <option value="">— Saisie manuelle ci-contre —</option>
+                  @for (venue of venues(); track venue.id) {
+                    <option [value]="venue.id">{{ venue.name }} ({{ venue.city }})</option>
+                  }
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Nom du lieu (si non référencé)</span>
+                <input
+                  type="text"
+                  formControlName="venue"
+                  maxlength="255"
+                  placeholder="ex. Zénith de Paris"
+                />
+              </label>
+
+              <label class="field">
+                <span>Catégorie</span>
+                <select formControlName="categoryId">
+                  <option value="">— Sans catégorie —</option>
+                  @for (category of categories(); track category.id) {
+                    <option [value]="category.id">{{ category.name }}</option>
+                  }
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Capacité totale *</span>
+                <input type="number" min="1" step="1" formControlName="capacity" required />
+              </label>
+
+              <label class="field">
+                <span>Tarif de base (€)</span>
+                <input type="number" min="0" step="0.01" formControlName="price" />
+              </label>
+
+              <label class="field">
+                <span>Début (UTC) *</span>
+                <input type="datetime-local" formControlName="startsAt" required />
+              </label>
+
+              <label class="field">
+                <span>Fin (UTC)</span>
+                <input type="datetime-local" formControlName="endsAt" />
+              </label>
+            </div>
+          </section>
+
+          <section class="form-section" aria-labelledby="tiers-editor-heading">
+            <div class="section-header">
+              <h2 id="tiers-editor-heading" class="section-title">Catégories de billets</h2>
+              <button type="button" class="btn btn--secondary btn--sm" (click)="addTier()">
+                + Ajouter un tarif
+              </button>
+            </div>
+
+            @if (tiersArray.length === 0) {
+              <p class="muted-hint">
+                Aucun tarif spécifique : le tarif de base s'appliquera à l'événement.
+              </p>
+            } @else {
+              <div formArrayName="tiers" class="tiers-list">
+                @for (tierGroup of tiersArray.controls; track $index; let idx = $index) {
+                  <div [formGroupName]="idx" class="tier-row">
+                    <div class="tier-row__grid">
+                      <label class="field">
+                        <span>Nom *</span>
+                        <input type="text" formControlName="name" maxlength="100" required />
+                      </label>
+                      <label class="field">
+                        <span>Prix (€) *</span>
+                        <input type="number" min="0" step="0.01" formControlName="price" required />
+                      </label>
+                      <label class="field">
+                        <span>Capacité *</span>
+                        <input type="number" min="1" step="1" formControlName="capacity" required />
+                      </label>
+                      <label class="field">
+                        <span>Max / commande *</span>
+                        <input type="number" min="1" step="1" formControlName="maxPerOrder" required />
+                      </label>
+                      <label class="field">
+                        <span>Début ventes (UTC) *</span>
+                        <input type="datetime-local" formControlName="salesStart" required />
+                      </label>
+                      <label class="field">
+                        <span>Fin ventes (UTC) *</span>
+                        <input type="datetime-local" formControlName="salesEnd" required />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn--secondary btn--sm"
+                      (click)="removeTier(idx)"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn--primary" [disabled]="submitting()">
+              {{ submitting() ? 'Enregistrement...' : isEditMode() ? 'Enregistrer les modifications' : 'Créer le brouillon' }}
+            </button>
+            <a routerLink="/admin/events" class="btn btn--secondary">Annuler</a>
+          </div>
+        </form>
+      }
+    </div>
+  `,
+  styles: `
+    .editor-page {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .back-link {
+      color: var(--brand-primary, #1d4ed8);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .back-link:hover,
+    .back-link:focus-visible {
+      text-decoration: underline;
+    }
+
+    .editor-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .editor-title {
+      margin: 0;
+      font-size: clamp(1.5rem, 2.5vw, 2rem);
+      color: var(--text-primary, #0f172a);
+    }
+
+    .version-pill {
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .error-banner {
+      display: grid;
+      gap: 0.2rem;
+      padding: 1rem 1.25rem;
+      border-radius: 0.75rem;
+      border: 1px solid #f3b8b8;
+      background: #fff5f5;
+      color: #7f1d1d;
+    }
+
+    .editor-form {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .form-section {
+      display: grid;
+      gap: 1rem;
+      padding: 1.25rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border-color, #d8dee9);
+      background: var(--surface-card, #ffffff);
+    }
+
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 1.15rem;
+      color: var(--text-primary, #0f172a);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+
+    .field {
+      display: grid;
+      gap: 0.35rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text-primary, #0f172a);
+    }
+
+    .field--wide {
+      grid-column: 1 / -1;
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      border-radius: 0.5rem;
+      border: 1px solid #cbd5e1;
+      font: inherit;
+      background: #ffffff;
+      color: #0f172a;
+      box-sizing: border-box;
+    }
+
+    .muted-hint {
+      margin: 0;
+      color: var(--text-secondary, #475569);
+      font-size: 0.92rem;
+    }
+
+    .tiers-list {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .tier-row {
+      display: grid;
+      gap: 0.75rem;
+      padding: 1rem;
+      border-radius: 0.65rem;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      justify-items: start;
+    }
+
+    .tier-row__grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .form-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+  `,
+})
+export class EventEditorComponent {
+  private readonly fb = inject(FormBuilder);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly adminApi = inject(EventAdminApiService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly loading = signal<boolean>(true);
+  readonly loadError = signal<ApiError | null>(null);
+  readonly submitError = signal<ApiError | null>(null);
+  readonly validationMessage = signal<string | null>(null);
+  readonly submitting = signal<boolean>(false);
+  readonly eventId = signal<string | null>(null);
+  readonly venues = signal<readonly VenueView[]>([]);
+  readonly categories = signal<readonly CategoryView[]>([]);
+
+  readonly isEditMode = computed(() => this.eventId() !== null);
+
+  readonly eventForm = this.fb.nonNullable.group({
+    title: ['', [Validators.required, Validators.maxLength(255)]],
+    description: ['', [Validators.required, Validators.maxLength(2000)]],
+    venueId: [''],
+    venue: ['', [Validators.maxLength(255)]],
+    categoryId: [''],
+    capacity: [100, [Validators.required, Validators.min(1)]],
+    price: this.fb.control<number | null>(0, [Validators.min(0)]),
+    startsAt: ['', [Validators.required]],
+    endsAt: [''],
+    version: [0, [Validators.min(0)]],
+    tiers: this.fb.array<TierFormGroup>([]),
+  });
+
+  get tiersArray(): FormArray<TierFormGroup> {
+    return this.eventForm.controls.tiers;
+  }
+
+  constructor() {
+    this.route.paramMap
+      .pipe(
+        tap(() => {
+          this.loading.set(true);
+          this.loadError.set(null);
+          this.submitError.set(null);
+        }),
+        switchMap((paramMap) => {
+          const id = paramMap.get('id')?.trim() || null;
+          this.eventId.set(id);
+
+          return forkJoin({
+            venues: this.adminApi.listVenues().pipe(catchError(() => of<readonly VenueView[]>([]))),
+            categories: this.adminApi
+              .listCategories()
+              .pipe(catchError(() => of<readonly CategoryView[]>([]))),
+            event: id
+              ? this.adminApi.getAdminEvent(id).pipe(
+                  catchError((err: unknown) => {
+                    this.loadError.set(
+                      toSafeApiError(err, "Impossible de charger l'événement à modifier."),
+                    );
+                    return of<AdminEventResponse | null>(null);
+                  }),
+                )
+              : of<AdminEventResponse | null>(null),
+          }).pipe(finalize(() => this.loading.set(false)));
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(({ venues, categories, event }) => {
+        this.venues.set(venues);
+        this.categories.set(categories);
+        if (event !== null) {
+          this.patchFormFromEvent(event);
+        }
+      });
+  }
+
+  addTier(initial?: Partial<{ name: string; price: number; capacity: number; maxPerOrder: number; salesStart: string; salesEnd: string }>): void {
+    const group: TierFormGroup = this.fb.nonNullable.group({
+      name: [initial?.name ?? '', [Validators.required, Validators.maxLength(100)]],
+      price: [initial?.price ?? 0, [Validators.required, Validators.min(0)]],
+      capacity: [initial?.capacity ?? 50, [Validators.required, Validators.min(1)]],
+      maxPerOrder: [initial?.maxPerOrder ?? 4, [Validators.required, Validators.min(1)]],
+      salesStart: [initial?.salesStart ?? '', [Validators.required]],
+      salesEnd: [initial?.salesEnd ?? '', [Validators.required]],
+    });
+    this.tiersArray.push(group);
+  }
+
+  removeTier(index: number): void {
+    if (index >= 0 && index < this.tiersArray.length) {
+      this.tiersArray.removeAt(index);
+    }
+  }
+
+  onSubmit(): void {
+    this.submitError.set(null);
+    this.validationMessage.set(null);
+
+    const validationIssue = this.validateForm();
+    if (validationIssue !== null) {
+      this.validationMessage.set(validationIssue);
+      return;
+    }
+
+    const basePayload = this.buildCreateRequest();
+    const currentId = this.eventId();
+
+    this.submitting.set(true);
+    const request$ =
+      currentId !== null
+        ? this.adminApi.updateEvent(currentId, {
+            ...basePayload,
+            version: this.eventForm.controls.version.value,
+          } satisfies UpdateEventRequest)
+        : this.adminApi.createEvent(basePayload);
+
+    request$
+      .pipe(
+        finalize(() => this.submitting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          void this.router.navigate(['/admin/events']);
+        },
+        error: (err: unknown) => {
+          this.submitError.set(
+            toSafeApiError(err, "Impossible d'enregistrer l'événement. Vérifiez vos saisies."),
+          );
+        },
+      });
+  }
+
+  private patchFormFromEvent(event: AdminEventResponse): void {
+    this.eventForm.patchValue({
+      title: event.title,
+      description: event.description ?? '',
+      venueId: event.venueId ?? '',
+      venue: event.venue,
+      categoryId: event.categoryId ?? '',
+      capacity: event.capacity,
+      price: event.price,
+      startsAt: toDateTimeLocalValue(event.startsAt),
+      endsAt: toDateTimeLocalValue(event.endsAt),
+      version: event.version,
+    });
+
+    this.tiersArray.clear();
+    for (const tier of event.tiers) {
+      this.addTier({
+        name: tier.name,
+        price: tier.price,
+        capacity: event.capacity,
+        maxPerOrder: tier.maxPerOrder,
+        salesStart: toDateTimeLocalValue(tier.salesStart),
+        salesEnd: toDateTimeLocalValue(tier.salesEnd),
+      });
+    }
+  }
+
+  private validateForm(): string | null {
+    this.eventForm.markAllAsTouched();
+    const raw = this.eventForm.getRawValue();
+
+    if (raw.title.trim().length === 0) {
+      return 'Le titre est obligatoire.';
+    }
+    if (raw.description.trim().length === 0) {
+      return 'La description est obligatoire.';
+    }
+    if (raw.venueId.trim().length === 0 && raw.venue.trim().length === 0) {
+      return 'Sélectionnez un lieu référencé ou saisissez un nom de lieu.';
+    }
+    if (raw.startsAt.trim().length === 0 || Number.isNaN(Date.parse(raw.startsAt))) {
+      return 'La date de début est obligatoire.';
+    }
+    if (raw.endsAt.trim().length > 0) {
+      const startMs = Date.parse(raw.startsAt);
+      const endMs = Date.parse(raw.endsAt);
+      if (Number.isNaN(endMs) || endMs <= startMs) {
+        return 'La date de fin doit être postérieure à la date de début.';
+      }
+    }
+    if (!Number.isFinite(raw.capacity) || raw.capacity < 1) {
+      return 'La capacité totale doit être au moins égale à 1.';
+    }
+    if (raw.tiers.length === 0 && (raw.price === null || !Number.isFinite(raw.price) || raw.price < 0)) {
+      return 'Le tarif de base doit être positif ou nul.';
+    }
+    if (this.eventForm.invalid) {
+      return 'Veuillez corriger les champs invalides dans le formulaire.';
+    }
+    return null;
+  }
+
+  private buildCreateRequest(): CreateEventRequest {
+    const raw = this.eventForm.getRawValue();
+    const venueId = raw.venueId.trim() || undefined;
+    const venue = raw.venue.trim() || undefined;
+    const categoryId = raw.categoryId.trim() || undefined;
+    const endsAt = raw.endsAt.trim() ? toIsoInstantString(raw.endsAt) : undefined;
+    const tiers: readonly EventTierRequest[] | undefined =
+      raw.tiers.length > 0
+        ? raw.tiers.map((tier) => ({
+            name: tier.name.trim(),
+            price: Number(tier.price),
+            capacity: Number(tier.capacity),
+            maxPerOrder: Number(tier.maxPerOrder),
+            salesStart: toIsoInstantString(tier.salesStart),
+            salesEnd: toIsoInstantString(tier.salesEnd),
+          }))
+        : undefined;
+
+    return {
+      title: raw.title.trim(),
+      description: raw.description.trim(),
+      venue,
+      venueId,
+      categoryId,
+      startsAt: toIsoInstantString(raw.startsAt),
+      endsAt,
+      capacity: Number(raw.capacity),
+      price: raw.price !== null && Number.isFinite(raw.price) ? Number(raw.price) : undefined,
+      tiers,
+    };
+  }
+}

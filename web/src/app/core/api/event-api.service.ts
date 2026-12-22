@@ -76,7 +76,15 @@ export interface EventResponse {
   readonly tiers: readonly EventTierResponse[];
 }
 
-export type ApiErrorKind = 'BAD_REQUEST' | 'NOT_FOUND' | 'SERVICE_UNAVAILABLE' | 'NETWORK' | 'HTTP_ERROR';
+export type ApiErrorKind =
+  | 'BAD_REQUEST'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'SERVICE_UNAVAILABLE'
+  | 'NETWORK'
+  | 'HTTP_ERROR';
 
 export interface ApiError {
   readonly kind: ApiErrorKind;
@@ -129,7 +137,7 @@ function extractProblemDetail(errorBody: unknown): { title: string | null; detai
   return { title: null, detail: null };
 }
 
-function normalizeHttpError(error: unknown): ApiError {
+export function normalizeApiError(error: unknown): ApiError {
   if (!(error instanceof HttpErrorResponse)) {
     return {
       kind: 'NETWORK',
@@ -154,8 +162,26 @@ function normalizeHttpError(error: unknown): ApiError {
     return {
       kind: 'BAD_REQUEST',
       status: 400,
-      title: problem.title ?? 'Paramètres de recherche invalides',
-      detail: problem.detail ?? 'Veuillez vérifier les filtres saisis avant de relancer la recherche.',
+      title: problem.title ?? 'Paramètres invalides',
+      detail: problem.detail ?? 'Veuillez vérifier les données saisies.',
+    };
+  }
+
+  if (error.status === 401) {
+    return {
+      kind: 'UNAUTHORIZED',
+      status: 401,
+      title: problem.title ?? 'Session expirée ou absente',
+      detail: problem.detail ?? 'Authentification requise pour accéder à cette ressource.',
+    };
+  }
+
+  if (error.status === 403) {
+    return {
+      kind: 'FORBIDDEN',
+      status: 403,
+      title: problem.title ?? 'Accès refusé',
+      detail: problem.detail ?? "Vous n'avez pas les droits requis (ORGANISATEUR ou ADMIN).",
     };
   }
 
@@ -164,7 +190,16 @@ function normalizeHttpError(error: unknown): ApiError {
       kind: 'NOT_FOUND',
       status: 404,
       title: problem.title ?? 'Événement introuvable',
-      detail: problem.detail ?? "L'événement demandé n'existe pas ou n'est plus publié.",
+      detail: problem.detail ?? "L'événement demandé n'existe pas ou n'est pas accessible.",
+    };
+  }
+
+  if (error.status === 409) {
+    return {
+      kind: 'CONFLICT',
+      status: 409,
+      title: problem.title ?? 'Conflit de version ou d’état',
+      detail: problem.detail ?? "L'événement a été modifié entre-temps ou son état interdit cette action.",
     };
   }
 
@@ -231,13 +266,13 @@ export class EventApiService {
     const httpParams = buildSearchParams(params);
     return this.http
       .get<PublicEventPage>(this.baseUrl, { params: httpParams })
-      .pipe(catchError((error: unknown) => throwError(() => normalizeHttpError(error))));
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 
   getPublicEvent(id: string): Observable<EventResponse> {
     const encodedId = encodeURIComponent(id.trim());
     return this.http
       .get<EventResponse>(`${this.baseUrl}/${encodedId}`)
-      .pipe(catchError((error: unknown) => throwError(() => normalizeHttpError(error))));
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 }

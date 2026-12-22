@@ -5,6 +5,18 @@ Il utilise OpenFeign pour consulter Customer et le catalogue Event.
 
 ## API
 
+### TF-013 - OpenFeign et inventaire Event
+
+Pour une reservation avec tarif, Booking cree un hold atomique dans Event avant
+de sauvegarder la reservation. En cas d'echec de sauvegarde, il appelle `release`;
+l'expiration du hold Event reste le filet de securite. Les appels d'inventaire
+utilisent un jeton client-credentials `booking-service` avec le scope
+`event:inventory`, configure par `TICKETFLOW_BOOKING_CLIENT_SECRET`.
+
+Apres paiement, Payment peut appeler
+`POST /internal/v1/bookings/{id}/confirm?paymentId=...` pour demander le commit
+idempotent du hold.
+
 Les routes exigent le rôle CLIENT. Via la Gateway, ajouter le préfixe `/booking-service`.
 
 | Méthode | Chemin | Action |

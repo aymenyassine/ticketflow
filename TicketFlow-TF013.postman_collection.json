@@ -1,0 +1,190 @@
+{
+  "info": {
+    "name": "TicketFlow - TF-013 Integration",
+    "description": "Automated TF-013 integration flow: token, Customer profile, Event catalogue, Booking hold, idempotency, cancel/release.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Get CLIENT token",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "grant_type", "value": "password", "type": "text" },
+            { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+            { "key": "username", "value": "{{username}}", "type": "text" },
+            { "key": "password", "value": "{{password}}", "type": "text" },
+            { "key": "scope", "value": "customer:self", "type": "text" }
+          ]
+        },
+        "url": "{{keycloakUrl}}/realms/ticketflow/protocol/openid-connect/token"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Keycloak retourne 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.access_token).to.be.a('string').and.not.empty;",
+              "pm.environment.set('clientToken', json.access_token);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Customer profile",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+        ],
+        "url": "{{gatewayUrl}}/customer-service/api/v1/customers/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Profil Customer retourne 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.status).to.eql('ACTIVE');",
+              "pm.environment.set('customerId', String(json.id));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Select future event and tier",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/event-service/api/v1/events"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Catalogue Event retourne 200', () => pm.response.to.have.status(200));",
+              "const events = pm.response.json();",
+              "const now = Date.now();",
+              "const selected = events.find(e => e.status === 'PUBLISHED' && new Date(e.startsAt).getTime() > now && Array.isArray(e.tiers) && e.tiers.length > 0);",
+              "pm.expect(selected, 'Aucun événement futur avec tier trouvé').to.exist;",
+              "pm.environment.set('eventId', selected.id);",
+              "pm.environment.set('tierId', selected.tiers[0].id);",
+              "console.log('Event sélectionné:', selected.id, 'Tier:', selected.tiers[0].id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Create booking and Event hold",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.environment.set('idempotencyKey', 'tf013-postman-' + Date.now());"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Booking retourne 201', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.expect(json.id).to.be.a('string').and.not.empty;",
+              "pm.expect(json.status).to.eql('PENDING');",
+              "pm.expect(json.totalPrice).to.be.a('number');",
+              "pm.expect(json.lines).to.be.an('array').with.length.greaterThan(0);",
+              "pm.expect(json.lines[0].inventoryHoldId).to.be.a('string').and.not.empty;",
+              "pm.environment.set('bookingId', json.id);",
+              "console.log('Booking créée:', json.id, 'Hold Event:', json.lines[0].inventoryHoldId);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+          { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"tierId\": \"{{tierId}}\",\n  \"quantity\": 1,\n  \"idempotencyKey\": \"{{idempotencyKey}}\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{bookingUrl}}/api/v1/bookings"
+      }
+    },
+    {
+      "name": "5. Replay same booking (idempotency)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+          { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"tierId\": \"{{tierId}}\",\n  \"quantity\": 1,\n  \"idempotencyKey\": \"{{idempotencyKey}}\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{bookingUrl}}/api/v1/bookings"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Replay retourne 200 ou 201', () => pm.expect([200, 201]).to.include(pm.response.code));",
+              "const json = pm.response.json();",
+              "pm.test('Même bookingId, aucun doublon', () => pm.expect(json.id).to.eql(pm.environment.get('bookingId')));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Cancel booking and release Event hold",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+        ],
+        "url": "{{bookingUrl}}/api/v1/bookings/{{bookingId}}/cancel"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Annulation retourne 200', () => pm.response.to.have.status(200));",
+              "pm.test('Booking annulée', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    }
+  ]
+}

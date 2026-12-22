@@ -46,7 +46,7 @@ public class BookingController {
                 request.customerId(), request.eventId(), request.tierId(),
                 request.quantity(), key, request.lines());
         try {
-            return service.create(effective, eligibility.customerId());
+            return service.create(effective, eligibility.customerId(), true);
         } catch (DataIntegrityViolationException ex) {
             if (key != null && !key.isBlank()) {
                 return service.findByIdempotencyKey(key, eligibility.customerId())
@@ -74,7 +74,7 @@ public class BookingController {
 
     @PostMapping("/{id}/cancel")
     public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return service.cancel(id, customerId(jwt));
+        return service.cancel(id, customerId(jwt), true);
     }
 
     // Identity still resolves after closure so existing bookings remain accessible.

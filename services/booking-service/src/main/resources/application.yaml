@@ -23,6 +23,12 @@ eureka:
     service-url:
       defaultZone: http://localhost:8761/eureka/
 
+ticketflow:
+  booking:
+    token-uri: ${TICKETFLOW_BOOKING_TOKEN_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}
+    client-id: ${TICKETFLOW_BOOKING_CLIENT_ID:booking-service}
+    client-secret: ${TICKETFLOW_BOOKING_CLIENT_SECRET:}
+
 management:
   health:
     circuitbreakers:
@@ -45,8 +51,15 @@ resilience4j:
           - feign.FeignException$BadRequest
           - feign.FeignException$Unauthorized
           - feign.FeignException$Forbidden
+          - feign.FeignException$Conflict
     instances:
       EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
         baseConfig: default
       CustomerFeignClientmeString:
         baseConfig: default
@@ -59,6 +72,12 @@ resilience4j:
         cancelRunningFuture: true
     instances:
       EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
         baseConfig: default
       CustomerFeignClientmeString:
         baseConfig: default

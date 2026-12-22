@@ -48,6 +48,12 @@ public class Booking {
         this.expiresAt = expiresAt;
     }
 
+    public Booking(UUID id, Long customerId, UUID eventId, String eventTitle, int quantity,
+                   BigDecimal unitPrice, String idempotencyKey, Instant expiresAt) {
+        this(customerId, eventId, eventTitle, quantity, unitPrice, idempotencyKey, expiresAt);
+        this.id = id;
+    }
+
     public void addLine(UUID eventId, UUID tierId, UUID inventoryHoldId,
                         int lineQuantity, BigDecimal lineUnitPrice, String lineEventTitle, String tierLabel) {
         BigDecimal scaledPrice = lineUnitPrice.setScale(2, RoundingMode.HALF_UP);

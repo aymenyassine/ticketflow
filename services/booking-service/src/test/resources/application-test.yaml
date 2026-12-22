@@ -12,3 +12,7 @@ spring:
 eureka:
   client:
     enabled: false
+
+ticketflow:
+  booking:
+    distributed-inventory: false

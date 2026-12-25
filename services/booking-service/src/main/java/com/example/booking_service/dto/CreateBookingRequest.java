@@ -11,7 +11,7 @@ public record CreateBookingRequest(
         UUID tierId,
         @Min(1) @Max(10) Integer quantity,
         String idempotencyKey,
-        @Valid List<LineRequest> lines) {
+        @Size(max = 10) List<@NotNull @Valid LineRequest> lines) {
 
     public CreateBookingRequest(UUID eventId, UUID tierId, int quantity, String idempotencyKey) {
         this(null, eventId, tierId, quantity, idempotencyKey, null);

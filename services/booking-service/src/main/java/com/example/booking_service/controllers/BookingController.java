@@ -1,6 +1,7 @@
 package com.example.booking_service.controllers;
 
 import com.example.booking_service.client.CustomerFeignClient;
+import com.example.booking_service.dto.BookingHoldResponse;
 import com.example.booking_service.dto.BookingResponse;
 import com.example.booking_service.dto.CreateBookingRequest;
 import com.example.booking_service.exceptions.BusinessRuleException;
@@ -65,6 +66,11 @@ public class BookingController {
     @GetMapping("/{id}")
     public BookingResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.get(id, customerId(jwt));
+    }
+
+    @GetMapping("/{id}/hold")
+    public BookingHoldResponse getHold(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return service.getHold(id, customerId(jwt));
     }
 
     @GetMapping("/customer/{customerId}")

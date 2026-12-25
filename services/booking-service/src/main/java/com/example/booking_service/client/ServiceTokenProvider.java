@@ -1,18 +1,23 @@
 package com.example.booking_service.client;
 
+import com.example.booking_service.exceptions.ServiceTokenUnavailableException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 /** Obtains and caches the booking-service client-credentials token used by Event inventory. */
 @Component
 public class ServiceTokenProvider {
+    private static final Logger log = LoggerFactory.getLogger(ServiceTokenProvider.class);
     private static final long REFRESH_SKEW_SECONDS = 30;
     private static final long DEFAULT_EXPIRES_IN_SECONDS = 60;
 
@@ -48,18 +53,27 @@ public class ServiceTokenProvider {
                 return current.header();
             }
             if (clientSecret == null || clientSecret.isBlank()) {
-                throw new IllegalStateException("booking-service client secret is not configured");
+                log.error("Service token unavailable reason=client-secret-not-configured");
+                throw new ServiceTokenUnavailableException();
             }
             var form = new LinkedMultiValueMap<String, String>();
             form.add("grant_type", "client_credentials");
             form.add("client_id", clientId);
             form.add("client_secret", clientSecret);
-            Map<?, ?> response = restClient.post().uri(tokenUri)
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(form).retrieve().body(Map.class);
+            Map<?, ?> response;
+            try {
+                response = restClient.post().uri(tokenUri)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .body(form).retrieve().body(Map.class);
+            } catch (RestClientException ex) {
+                // The exception message can contain the provider URL and response body.
+                log.warn("Service token unavailable reason={}", ex.getClass().getSimpleName());
+                throw new ServiceTokenUnavailableException();
+            }
             Object token = response == null ? null : response.get("access_token");
             if (token == null || token.toString().isBlank()) {
-                throw new IllegalStateException("Keycloak did not return a booking-service access token");
+                log.warn("Service token unavailable reason=empty-response");
+                throw new ServiceTokenUnavailableException();
             }
             long expiresIn = parseExpiresIn(response.get("expires_in"));
             long refreshDelay = Math.max(1, expiresIn - REFRESH_SKEW_SECONDS);
@@ -67,6 +81,11 @@ public class ServiceTokenProvider {
             cachedToken = new CachedToken(header, now.plusSeconds(refreshDelay));
             return header;
         }
+    }
+
+    /** Forgets a token refused by its recipient, unless another request already replaced it. */
+    public synchronized void invalidate(String authorizationHeader) {
+        if (cachedToken != null && cachedToken.header().equals(authorizationHeader)) cachedToken = null;
     }
 
     private static long parseExpiresIn(Object raw) {

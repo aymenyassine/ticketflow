@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.example.booking_service.client.CustomerFeignClient;
 import com.example.booking_service.client.EventCatalogueFeignClient;
@@ -25,10 +26,13 @@ import com.example.booking_service.controllers.BookingController;
 import com.example.booking_service.dto.CreateBookingRequest;
 import com.example.booking_service.entities.Booking;
 import com.example.booking_service.entities.BookingStatus;
+import com.example.booking_service.entities.HoldReference;
 import com.example.booking_service.exceptions.BusinessRuleException;
 import com.example.booking_service.repos.BookingRepo;
+import com.example.booking_service.repos.HoldReferenceRepo;
 import com.example.booking_service.repos.SeatInventoryRepo;
 import com.example.booking_service.service.BookingService;
+import com.example.booking_service.service.InventoryCompensationService;
 import feign.FeignException;
 import feign.Request;
 import feign.RequestTemplate;
@@ -36,8 +40,11 @@ import feign.Response;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,8 +52,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.quality.Strictness;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 @ExtendWith(MockitoExtension.class)
 class BookingTf013Test {
@@ -64,7 +73,9 @@ class BookingTf013Test {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(bookings, seats, events, inventory, tokens);
+        TransactionOperations tx = TransactionOperations.withoutTransaction();
+        service = new BookingService(bookings, seats, events, inventory, tokens,
+                new InventoryCompensationService(inMemoryReferences(), bookings, inventory, tokens, tx), tx);
         ReflectionTestUtils.setField(service, "distributedInventoryEnabled", true);
         controller = new BookingController(service, customers);
         eventId = UUID.randomUUID();
@@ -90,7 +101,7 @@ class BookingTf013Test {
 
         assertEquals(new BigDecimal("198.00"), response.totalPrice());
         assertEquals(holdId, response.lines().getFirst().inventoryHoldId());
-        verify(inventory).hold(eq(eventId), eq("Bearer service-token"), eq("tf013-key-line-0"),
+        verify(inventory).hold(eq(eventId), eq("Bearer service-token"), eq("booking-" + response.id() + "-line-0"),
                 any(InventoryHoldRequest.class));
         verifyNoInteractions(seats);
 
@@ -192,6 +203,21 @@ class BookingTf013Test {
         assertEquals(BookingStatus.CANCELLED, response.status());
         verify(inventory).release(eventId, holdId, "Bearer service-token");
         verifyNoInteractions(seats);
+    }
+
+    private static HoldReferenceRepo inMemoryReferences() {
+        Map<UUID, HoldReference> rows = new LinkedHashMap<>();
+        HoldReferenceRepo repo = mock(HoldReferenceRepo.class, withSettings().strictness(Strictness.LENIENT));
+        when(repo.saveAllAndFlush(any())).thenAnswer(invocation -> {
+            Iterable<HoldReference> lines = invocation.getArgument(0);
+            lines.forEach(line -> rows.put(line.getId(), line));
+            return new ArrayList<>(rows.values());
+        });
+        when(repo.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repo.findById(any())).thenAnswer(invocation -> Optional.ofNullable(rows.get(invocation.getArgument(0))));
+        when(repo.findByBookingIdOrderByLineNo(any())).thenAnswer(invocation -> rows.values().stream()
+                .filter(line -> line.getBookingId().equals(invocation.getArgument(0))).toList());
+        return repo;
     }
 
     private void stubServiceToken() {

@@ -12,24 +12,32 @@ import com.example.booking_service.exceptions.BusinessRuleException;
 import com.example.booking_service.exceptions.ResourceNotFoundException;
 import com.example.booking_service.repos.*;
 import com.example.booking_service.service.BookingService;
+import com.example.booking_service.service.InventoryCompensationService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 @ExtendWith(MockitoExtension.class)
 class BookingServiceTest {
     @Mock BookingRepo bookings;
     @Mock SeatInventoryRepo seats;
     @Mock EventCatalogueFeignClient events;
-    @InjectMocks BookingService service;
+    BookingService service;
+
+    @BeforeEach void setUp() {
+        TransactionOperations tx = TransactionOperations.withoutTransaction();
+        service = new BookingService(bookings, seats, events, null, null,
+                new InventoryCompensationService(null, bookings, null, null, tx), tx);
+    }
 
     @Test void reservesSeatsAtEventPriceAndReleasesThemOnCancel() {
         UUID eventId = UUID.randomUUID(), bookingId = UUID.randomUUID();

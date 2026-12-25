@@ -11,42 +11,61 @@ import com.example.booking_service.dto.*;
 import com.example.booking_service.entities.*;
 import com.example.booking_service.exceptions.*;
 import com.example.booking_service.repos.*;
-import feign.FeignException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.function.Supplier;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * Remote calls (catalogue, token, holds) stay outside the short transactions opened through {@code tx}.
+ * The class is deliberately not transactional: even NOT_SUPPORTED would keep a connection for the whole call.
+ */
 @Service
-@Transactional
 public class BookingService {
-    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
     public static final Duration HOLD_TTL = Duration.ofMinutes(15);
+    /** States shown to customers, from the most to the least urgent when lines differ. */
+    private static final List<HoldState> PUBLIC_STATES = List.of(HoldState.COMMITTING, HoldState.RELEASE_PENDING,
+            HoldState.HELD, HoldState.COMMITTED, HoldState.EXPIRED, HoldState.RELEASED);
+    private static final int MAX_KEY_LENGTH = 255;
+    private static final int MAX_CONFLICT_RETRIES = 3;
+    /** At most half a second for a simultaneous request with the same key to finish saving. */
+    private static final int SAME_KEY_READS = 5;
+    private static final Duration SAME_KEY_PAUSE = Duration.ofMillis(100);
 
     private final BookingRepo bookings;
     private final SeatInventoryRepo seats;
     private final EventCatalogueFeignClient events;
     private final EventInventoryFeignClient inventory;
     private final ServiceTokenProvider serviceTokens;
+    private final InventoryCompensationService compensation;
+    private final TransactionOperations tx;
     @Value("${ticketflow.booking.distributed-inventory:true}")
     private boolean distributedInventoryEnabled;
 
     public BookingService(BookingRepo bookings, SeatInventoryRepo seats,
             EventCatalogueFeignClient events, EventInventoryFeignClient inventory,
-            ServiceTokenProvider serviceTokens) {
+            ServiceTokenProvider serviceTokens, InventoryCompensationService compensation,
+            TransactionOperations tx) {
         this.bookings = bookings;
         this.seats = seats;
         this.events = events;
         this.inventory = inventory;
         this.serviceTokens = serviceTokens;
+        this.compensation = compensation;
+        this.tx = tx;
     }
 
     public BookingResponse create(BookingRequest request, Long ownerId) {
@@ -64,10 +83,10 @@ public class BookingService {
 
         String idempotencyKey = normalizeKey(request.idempotencyKey());
         if (idempotencyKey != null) {
-            Optional<Booking> existing = bookings.findByIdempotencyKeyAndCustomerId(idempotencyKey, ownerId);
-            if (existing.isPresent()) {
-                return BookingResponse.from(existing.get());
-            }
+            if (idempotencyKey.length() > MAX_KEY_LENGTH)
+                throw new BusinessRuleException("Idempotency key must not exceed " + MAX_KEY_LENGTH + " characters");
+            Optional<BookingResponse> existing = readByKey(idempotencyKey, ownerId);
+            if (existing.isPresent()) return existing.get();
         }
 
         List<RequestedLine> requestedLines = resolveRequestedLines(request);
@@ -77,7 +96,12 @@ public class BookingService {
 
         EventView event;
         try { event = events.getPublished(request.eventId()); }
-        catch (FeignException.NotFound ex) { throw new ResourceNotFoundException("Published event", request.eventId()); }
+        catch (RuntimeException ex) {
+            // The circuit breaker wraps Feign errors, so the status has to be looked up in the causes.
+            if (InventoryCompensationService.httpStatus(ex).orElse(0) == 404)
+                throw new ResourceNotFoundException("Published event", request.eventId());
+            throw ex;
+        }
         if (event == null || !request.eventId().equals(event.id()))
             throw new ResourceNotFoundException("Published event", request.eventId());
         Instant now = Instant.now();
@@ -91,68 +115,112 @@ public class BookingService {
 
         if (distributedInventory && distributedInventoryEnabled
                 && requestedLines.stream().allMatch(line -> line.tierId() != null)) {
-            return createWithEventInventory(request, ownerId, event, resolvedLines, idempotencyKey);
+            return createWithEventInventory(ownerId, event, resolvedLines, idempotencyKey);
         }
 
-        SeatInventory inventory = seats.findById(event.id())
-                .orElseGet(() -> new SeatInventory(event.id(), event.capacity()));
-        inventory.reserve(totalQuantity);
-        seats.saveAndFlush(inventory);
+        return tx.execute(status -> {
+            SeatInventory localSeats = seats.findById(event.id())
+                    .orElseGet(() -> new SeatInventory(event.id(), event.capacity()));
+            localSeats.reserve(totalQuantity);
+            seats.saveAndFlush(localSeats);
 
-        ResolvedLine first = resolvedLines.get(0);
-        Booking booking = new Booking(ownerId, event.id(), event.title(), totalQuantity,
-                first.unitPrice(), idempotencyKey, now.plus(HOLD_TTL));
-        for (ResolvedLine line : resolvedLines) {
-            booking.addLine(event.id(), line.tierId(), null, line.quantity(),
-                    line.unitPrice(), event.title(), line.tierLabel());
-        }
-        Booking saved = bookings.saveAndFlush(booking);
-        return BookingResponse.from(saved);
-    }
-
-    private BookingResponse createWithEventInventory(CreateBookingRequest request, Long ownerId,
-            EventView event, List<ResolvedLine> resolvedLines, String idempotencyKey) {
-        UUID bookingId = UUID.randomUUID();
-        String authorization = serviceTokens.authorizationHeader();
-        String holdKeyBase = idempotencyKey == null ? "booking-" + bookingId : idempotencyKey;
-        List<InventoryHoldView> holds = new ArrayList<>();
-        try {
-            for (int i = 0; i < resolvedLines.size(); i++) {
-                ResolvedLine line = resolvedLines.get(i);
-                InventoryHoldView hold = inventory.hold(event.id(), authorization,
-                        holdKeyBase + "-line-" + i,
-                        new InventoryHoldRequest(bookingId, line.tierId(), line.quantity()));
-                holds.add(hold);
-            }
-
-            int quantity = holds.stream().mapToInt(InventoryHoldView::quantity).sum();
-            Instant expiresAt = holds.stream().map(InventoryHoldView::expiresAt)
-                    .filter(java.util.Objects::nonNull).min(Instant::compareTo).orElse(null);
-            InventoryHoldView first = holds.getFirst();
-            Booking booking = new Booking(bookingId, ownerId, event.id(), first.title(), quantity,
-                    first.unitPrice(), idempotencyKey, expiresAt);
-            for (int i = 0; i < holds.size(); i++) {
-                InventoryHoldView hold = holds.get(i);
-                ResolvedLine requested = resolvedLines.get(i);
-                booking.addLine(hold.eventId(), hold.tierId(), hold.holdId(), hold.quantity(),
-                        hold.unitPrice(), hold.title(), requested.tierLabel());
+            ResolvedLine first = resolvedLines.get(0);
+            Booking booking = new Booking(ownerId, event.id(), event.title(), totalQuantity,
+                    first.unitPrice(), idempotencyKey, now.plus(HOLD_TTL));
+            for (ResolvedLine line : resolvedLines) {
+                booking.addLine(event.id(), line.tierId(), null, line.quantity(),
+                        line.unitPrice(), event.title(), line.tierLabel());
             }
             return BookingResponse.from(bookings.saveAndFlush(booking));
+        });
+    }
+
+    private BookingResponse createWithEventInventory(Long ownerId, EventView event,
+            List<ResolvedLine> resolvedLines, String idempotencyKey) {
+        String authorization = serviceTokens.authorizationHeader();
+        // A new id per attempt: Event replays the original hold for a known key, even once it is released.
+        UUID bookingId = UUID.randomUUID();
+        List<HoldReference> intents = compensation.registerIntents(bookingId, event.id(), resolvedLines.stream()
+                .map(line -> new InventoryCompensationService.HoldIntent(line.tierId(), line.quantity())).toList());
+        List<InventoryHoldView> holds = new ArrayList<>();
+        try {
+            for (HoldReference intent : intents) {
+                InventoryHoldView hold = inventory.hold(event.id(), authorization, intent.getHoldKey(),
+                        new InventoryHoldRequest(bookingId, intent.getTierId(), intent.getQuantity()));
+                requireUsable(hold, intent);
+                holds.add(hold);
+            }
+            return tx.execute(status -> {
+                Booking booking = bookings.saveAndFlush(
+                        bookingFrom(bookingId, ownerId, event, resolvedLines, holds, idempotencyKey));
+                compensation.attachToBooking(bookingId, holds);
+                return BookingResponse.from(booking);
+            });
         } catch (RuntimeException failure) {
-            releaseHolds(event.id(), authorization, holds);
-            throw failure;
+            // Leaves the lines alone if the booking was saved and only the acknowledgement was lost.
+            compensation.renewTokenIfRefused(authorization, failure);
+            compensation.compensateCreation(bookingId, holds, failure);
+            Optional<BookingResponse> saved = findSaved(bookingId, idempotencyKey, ownerId);
+            if (saved.isEmpty() && idempotencyKey != null
+                    && InventoryCompensationService.httpStatus(failure).orElse(0) == 409)
+                saved = awaitSameKey(idempotencyKey, ownerId);
+            if (saved.isPresent()) return saved.get();
+            throw InventoryCompensationService.hideTokenRefusal(failure);
         }
     }
 
-    private void releaseHolds(UUID eventId, String authorization, List<InventoryHoldView> holds) {
-        for (InventoryHoldView hold : holds) {
-            try {
-                inventory.release(eventId, hold.holdId(), authorization);
-            } catch (RuntimeException ex) {
-                log.warn("Failed compensating inventory release eventId={} holdId={} error={}",
-                        eventId, hold.holdId(), ex.getClass().getSimpleName());
-            }
+    private static void requireUsable(InventoryHoldView hold, HoldReference intent) {
+        if (hold == null || hold.holdId() == null || hold.expiresAt() == null || hold.unitPrice() == null
+                || hold.quantity() != intent.getQuantity())
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Event inventory is unavailable");
+    }
+
+    private static Booking bookingFrom(UUID bookingId, Long ownerId, EventView event,
+            List<ResolvedLine> resolvedLines, List<InventoryHoldView> holds, String idempotencyKey) {
+        int quantity = holds.stream().mapToInt(InventoryHoldView::quantity).sum();
+        Instant expiresAt = holds.stream().map(InventoryHoldView::expiresAt).min(Instant::compareTo).orElseThrow();
+        InventoryHoldView first = holds.getFirst();
+        Booking booking = new Booking(bookingId, ownerId, event.id(), first.title(), quantity,
+                first.unitPrice(), idempotencyKey, expiresAt);
+        for (int i = 0; i < holds.size(); i++) {
+            InventoryHoldView hold = holds.get(i);
+            booking.addLine(hold.eventId(), hold.tierId(), hold.holdId(), hold.quantity(),
+                    hold.unitPrice(), hold.title(), resolvedLines.get(i).tierLabel());
         }
+        return booking;
+    }
+
+    /** The booking of this attempt, or of a concurrent request with the same key. */
+    private Optional<BookingResponse> findSaved(UUID bookingId, String idempotencyKey, Long ownerId) {
+        try {
+            Optional<BookingResponse> own = tx.execute(status ->
+                    bookings.findById(bookingId).map(BookingResponse::from));
+            if (own.isPresent() || idempotencyKey == null) return own;
+            return readByKey(idempotencyKey, ownerId);
+        } catch (RuntimeException databaseDown) {
+            return Optional.empty();
+        }
+    }
+
+    /** The seats may have just gone to the same request sent twice. No connection is held between reads. */
+    private Optional<BookingResponse> awaitSameKey(String idempotencyKey, Long ownerId) {
+        try {
+            for (int read = 0; read < SAME_KEY_READS; read++) {
+                Thread.sleep(SAME_KEY_PAUSE);
+                Optional<BookingResponse> saved = readByKey(idempotencyKey, ownerId);
+                if (saved.isPresent()) return saved;
+            }
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException databaseDown) {
+            // The caller reports the original failure.
+        }
+        return Optional.empty();
+    }
+
+    private Optional<BookingResponse> readByKey(String key, Long ownerId) {
+        return tx.execute(status ->
+                bookings.findByIdempotencyKeyAndCustomerId(key, ownerId).map(BookingResponse::from));
     }
 
     @Transactional(readOnly = true)
@@ -177,30 +245,66 @@ public class BookingService {
                 .map(BookingResponse::from).toList();
     }
 
-    public BookingResponse cancel(UUID id, Long ownerId) {
-        return cancel(id, ownerId, false);
+    @Transactional(readOnly = true)
+    public BookingHoldResponse getHold(UUID id, Long ownerId) {
+        Booking booking = find(id, ownerId);
+        Instant now = Instant.now();
+        BookingStatus status = booking.effectiveStatus(now);
+        return new BookingHoldResponse(id, status, publicHoldState(booking, status), booking.getExpiresAt(),
+                status == BookingStatus.PENDING && !booking.isConfirming(), now);
     }
 
+    private HoldState publicHoldState(Booking booking, BookingStatus status) {
+        if (!hasEventHolds(booking)) return null;
+        HoldState state = compensation.savedStates(booking.getId()).stream()
+                // An abandoned release is still unfinished for the customer.
+                .map(line -> line == HoldState.FAILED ? HoldState.RELEASE_PENDING : line)
+                .filter(PUBLIC_STATES::contains)
+                .min(Comparator.comparingInt(PUBLIC_STATES::indexOf))
+                // Bookings older than hold references.
+                .orElse(switch (status) {
+                    case PENDING -> HoldState.HELD;
+                    case CONFIRMED -> HoldState.COMMITTED;
+                    case CANCELLED -> HoldState.RELEASED;
+                    case EXPIRED -> HoldState.EXPIRED;
+                });
+        return status == BookingStatus.EXPIRED && state == HoldState.HELD ? HoldState.EXPIRED : state;
+    }
+
+    public BookingResponse cancel(UUID id, Long ownerId) {
+        boolean[] releaseHolds = new boolean[1];
+        BookingResponse response = retryingConflicts(() -> {
+            releaseHolds[0] = false;
+            Booking booking = find(id, ownerId);
+            if (booking.getStatus() == BookingStatus.CANCELLED) return BookingResponse.from(booking);
+            if (booking.isConfirming()) throw new BusinessRuleException("Booking is being confirmed");
+            if (booking.effectiveStatus(Instant.now()) == BookingStatus.EXPIRED)
+                throw new BusinessRuleException("Booking has expired");
+            booking.cancel();
+            releaseHolds[0] = giveSeatsBack(booking);
+            return BookingResponse.from(bookings.saveAndFlush(booking));
+        });
+        if (releaseHolds[0]) compensation.releaseNow(id);
+        return response;
+    }
+
+    /** The saved holds decide which inventory is released; the flag is kept for existing callers. */
     public BookingResponse cancel(UUID id, Long ownerId, boolean distributedInventory) {
-        Booking booking = find(id, ownerId);
-        boolean hasDistributedHolds = distributedInventory && !booking.getLines().isEmpty()
-                && booking.getLines().stream().anyMatch(line -> line.getInventoryHoldId() != null);
-        if (hasDistributedHolds) {
-            String authorization = serviceTokens.authorizationHeader();
-            for (BookingLine line : booking.getLines()) {
-                if (line.getInventoryHoldId() != null) {
-                    inventory.release(line.getEventId(), line.getInventoryHoldId(), authorization);
-                }
-            }
+        return cancel(id, ownerId);
+    }
+
+    /** Returns true when Event holds must be released after the transaction. */
+    private boolean giveSeatsBack(Booking booking) {
+        if (hasEventHolds(booking)) {
+            compensation.requestRelease(booking);
+            return true;
         }
-        booking.cancel();
-        if (!hasDistributedHolds) {
-            SeatInventory inventory = seats.findById(booking.getEventId())
-                    .orElseThrow(() -> new BusinessRuleException("Seat inventory not found"));
-            inventory.release(booking.getQuantity());
-            seats.saveAndFlush(inventory);
-        }
-        return BookingResponse.from(bookings.saveAndFlush(booking));
+        if (!booking.hasLocalSeats()) return false;
+        SeatInventory localSeats = seats.findById(booking.getEventId())
+                .orElseThrow(() -> new BusinessRuleException("Seat inventory not found"));
+        localSeats.release(booking.getQuantity());
+        seats.saveAndFlush(localSeats);
+        return false;
     }
 
     public BookingSummaryResponse confirm(UUID id) {
@@ -208,47 +312,120 @@ public class BookingService {
     }
 
     public BookingSummaryResponse confirm(UUID id, UUID paymentId) {
-        Booking booking = bookings.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
-        if (booking.isExpiredAt(Instant.now())) {
-            throw new BusinessRuleException("Booking has expired");
-        }
-        if (!booking.getLines().isEmpty() && booking.getLines().stream()
-                .anyMatch(line -> line.getInventoryHoldId() != null)) {
-            if (paymentId == null) {
+        List<HoldReference> toCommit = new ArrayList<>();
+        BookingSummaryResponse current = retryingConflicts(() -> {
+            toCommit.clear();
+            Booking booking = bookings.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+            if (!hasEventHolds(booking)) {
+                if (booking.isExpiredAt(Instant.now())) throw new BusinessRuleException("Booking has expired");
+                booking.confirm();
+                return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+            }
+            if (booking.getStatus() == BookingStatus.CONFIRMED && paymentId != null
+                    && paymentId.equals(booking.getConfirmationPaymentId()))
+                return BookingSummaryResponse.from(booking);
+            if (booking.effectiveStatus(Instant.now()) == BookingStatus.EXPIRED)
+                throw new BusinessRuleException("Booking has expired");
+            if (paymentId == null)
                 throw new BusinessRuleException("A paymentId is required to commit the Event inventory hold");
-            }
-            String authorization = serviceTokens.authorizationHeader();
-            for (BookingLine line : booking.getLines()) {
-                if (line.getInventoryHoldId() != null) {
-                    String commitKey = "booking-commit-" + booking.getId() + "-" + paymentId + "-" + line.getInventoryHoldId();
-                    inventory.commit(line.getEventId(), line.getInventoryHoldId(), authorization, commitKey,
-                            new InventoryCommitRequest(booking.getId(), paymentId));
+            // Recorded before Event is called, so an interrupted confirmation can be finished or undone.
+            booking.beginConfirmation(paymentId);
+            toCommit.addAll(compensation.requestCommit(booking));
+            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+        });
+        return toCommit.isEmpty() ? current : commitHolds(id, paymentId, toCommit);
+    }
+
+    /** Called by the job for a confirmation that did not finish. */
+    public void resumeConfirmation(UUID id, Instant now) {
+        List<HoldReference> toCommit = compensation.claimConfirmation(id, now);
+        if (toCommit.isEmpty()) return;
+        UUID paymentId = bookings.findById(id).map(Booking::getConfirmationPaymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+        commitHolds(id, paymentId, toCommit);
+    }
+
+    private BookingSummaryResponse commitHolds(UUID id, UUID paymentId, List<HoldReference> lines) {
+        for (HoldReference line : lines) {
+            String authorization = null;
+            try {
+                authorization = serviceTokens.authorizationHeader();
+                inventory.commit(line.getEventId(), line.getHoldId(), authorization,
+                        "booking-commit-" + id + "-" + paymentId + "-" + line.getHoldId(),
+                        new InventoryCommitRequest(id, paymentId));
+            } catch (RuntimeException failure) {
+                compensation.renewTokenIfRefused(authorization, failure);
+                compensation.recordCommitFailure(line, failure);
+                int status = InventoryCompensationService.httpStatus(failure).orElse(0);
+                if ((status == 404 || status == 409) && abandonIfOverdue(id)) {
+                    compensation.releaseNow(id);
+                    throw new BusinessRuleException("Booking has expired");
                 }
+                throw InventoryCompensationService.hideTokenRefusal(failure);
             }
         }
-        booking.confirm();
-        return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+        return retryingConflicts(() -> {
+            Booking booking = bookings.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+            if (booking.getStatus() == BookingStatus.CONFIRMED) return BookingSummaryResponse.from(booking);
+            booking.confirm();
+            compensation.markCommitted(booking);
+            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+        });
+    }
+
+    /** Event refused for good: past the deadline the seats cannot be confirmed any more. */
+    private boolean abandonIfOverdue(UUID id) {
+        return retryingConflicts(() -> {
+            Booking booking = bookings.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+            if (!booking.isConfirming() || !booking.isExpiredAt(Instant.now())) return false;
+            booking.expire();
+            compensation.requestRelease(booking);
+            bookings.saveAndFlush(booking);
+            return true;
+        });
     }
 
     public BookingSummaryResponse expire(UUID id) {
-        Booking booking = bookings.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
-        booking.expire();
-        if (booking.getLines().stream().noneMatch(line -> line.getInventoryHoldId() != null)) {
-            seats.findById(booking.getEventId()).ifPresent(inventory -> {
-                inventory.release(booking.getQuantity());
-                seats.saveAndFlush(inventory);
-            });
+        boolean[] releaseHolds = new boolean[1];
+        BookingSummaryResponse response = retryingConflicts(() -> {
+            releaseHolds[0] = false;
+            Booking booking = bookings.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+            if (booking.getStatus() == BookingStatus.EXPIRED) return BookingSummaryResponse.from(booking);
+            if (booking.isConfirming()) throw new BusinessRuleException("Booking is being confirmed");
+            booking.expire();
+            // Older rows may have no local inventory to give back.
+            if (hasEventHolds(booking) || seats.existsById(booking.getEventId()))
+                releaseHolds[0] = giveSeatsBack(booking);
+            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+        });
+        if (releaseHolds[0]) compensation.releaseNow(id);
+        return response;
+    }
+
+    private static boolean hasEventHolds(Booking booking) {
+        return booking.getLines().stream().anyMatch(line -> line.getInventoryHoldId() != null);
+    }
+
+    /** Re-reads and decides again when another request changed the booking in the meantime. */
+    private <T> T retryingConflicts(Supplier<T> work) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return tx.execute(status -> work.get());
+            } catch (ConcurrencyFailureException | DataIntegrityViolationException conflict) {
+                if (attempt == MAX_CONFLICT_RETRIES) throw conflict;
+            }
         }
-        return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
     }
 
     @Transactional(readOnly = true)
     public BookingSummaryResponse getPayable(UUID id) {
         Instant now = Instant.now();
         return bookings.findById(id)
-                .filter(b -> b.getStatus() == BookingStatus.PENDING && !b.isExpiredAt(now))
+                .filter(b -> b.getStatus() == BookingStatus.PENDING && !b.isExpiredAt(now) && !b.isConfirming())
                 .map(BookingSummaryResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Payable booking", id));
     }

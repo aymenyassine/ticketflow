@@ -17,9 +17,22 @@ public record BookingSummaryResponse(
         BookingStatus status,
         Instant createdAt,
         Instant expiresAt,
-        String idempotencyKey) {
+        String idempotencyKey,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        java.util.List<Line> lines) {
+
+    public record Line(UUID id, UUID eventId, int quantity) {}
+
+    public static BookingSummaryResponse confirmed(Booking booking) {
+        return from(booking, booking.getLines().stream()
+                .map(line -> new Line(line.getId(), line.getEventId(), line.getQuantity())).toList());
+    }
 
     public static BookingSummaryResponse from(Booking booking) {
+        return from(booking, null);
+    }
+
+    private static BookingSummaryResponse from(Booking booking, java.util.List<Line> lines) {
         return new BookingSummaryResponse(
                 booking.getId(),
                 booking.getCustomerId(),
@@ -30,6 +43,6 @@ public record BookingSummaryResponse(
                 booking.getStatus(),
                 booking.getCreatedAt(),
                 booking.getExpiresAt(),
-                booking.getIdempotencyKey());
+                booking.getIdempotencyKey(), lines);
     }
 }

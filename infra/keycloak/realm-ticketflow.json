@@ -12,6 +12,9 @@
         "name": "ORGANISATEUR"
       },
       {
+        "name": "STAFF"
+      },
+      {
         "name": "SUPPORT"
       },
       {
@@ -56,6 +59,18 @@
           }
         },
         {
+          "name": "Ticket events",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "ticket_events",
+            "claim.name": "ticket_events",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
           "name": "TicketFlow realm roles",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-usermodel-realm-role-mapper",
@@ -87,7 +102,29 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
-      "defaultClientScopes": ["event:inventory"],
+      "defaultClientScopes": ["event:inventory", "ticket:internal"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "TicketFlow subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "ticket-service",
+      "name": "TicketFlow Ticket service",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["booking:internal"],
       "optionalClientScopes": [],
       "protocolMappers": [
         {
@@ -111,6 +148,44 @@
     },
     {
       "name": "event:inventory",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "ticketflow-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ticketflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "booking:internal",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "ticketflow-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ticketflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ticket:internal",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true"

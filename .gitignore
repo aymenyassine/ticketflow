@@ -29,6 +29,7 @@ docs/
 # Documentation and test files kept locally
 *.md
 !kafka-common/README.md
+!services/ticket-service/README.md
 **/src/test/
 !kafka-common/src/test/
 !kafka-common/src/test/**
@@ -40,6 +41,8 @@ docs/
 !services/gateway-server/src/test/**
 !services/notification-service/src/test/
 !services/notification-service/src/test/**
+!services/ticket-service/src/test/
+!services/ticket-service/src/test/**
 /tests/
 *.http
 /tester_*.py

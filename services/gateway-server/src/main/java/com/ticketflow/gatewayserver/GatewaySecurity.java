@@ -40,6 +40,8 @@ public class GatewaySecurity {
                     .pathMatchers("/booking-service/api/v1/bookings", "/booking-service/api/v1/bookings/**").hasRole("CLIENT")
                     .pathMatchers("/payment-service/api/v1/payments/attempts",
                             "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.GET, "/ticket-service/api/v1/tickets/me").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.POST, "/ticket-service/api/v1/tickets/verify").hasRole("STAFF")
                     .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

@@ -9,6 +9,7 @@ import com.example.booking_service.client.dto.InventoryHoldView;
 import com.example.booking_service.client.dto.EventView;
 import com.example.booking_service.dto.*;
 import com.example.booking_service.entities.*;
+import com.example.booking_service.events.BookingEventPublisher;
 import com.example.booking_service.exceptions.*;
 import com.example.booking_service.repos.*;
 import java.math.BigDecimal;
@@ -20,6 +21,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -35,6 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class BookingService {
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
     public static final Duration HOLD_TTL = Duration.ofMinutes(15);
     /** States shown to customers, from the most to the least urgent when lines differ. */
     private static final List<HoldState> PUBLIC_STATES = List.of(HoldState.COMMITTING, HoldState.RELEASE_PENDING,
@@ -52,6 +57,8 @@ public class BookingService {
     private final ServiceTokenProvider serviceTokens;
     private final InventoryCompensationService compensation;
     private final TransactionOperations tx;
+    private final BookingEventPublisher eventPublisher;
+    private final ProcessedPaymentEventRepo processedPaymentEvents;
     @Value("${ticketflow.booking.distributed-inventory:true}")
     private boolean distributedInventoryEnabled;
 
@@ -59,6 +66,15 @@ public class BookingService {
             EventCatalogueFeignClient events, EventInventoryFeignClient inventory,
             ServiceTokenProvider serviceTokens, InventoryCompensationService compensation,
             TransactionOperations tx) {
+        this(bookings, seats, events, inventory, serviceTokens, compensation, tx, null, null);
+    }
+
+    @Autowired
+    public BookingService(BookingRepo bookings, SeatInventoryRepo seats,
+            EventCatalogueFeignClient events, EventInventoryFeignClient inventory,
+            ServiceTokenProvider serviceTokens, InventoryCompensationService compensation,
+            TransactionOperations tx, BookingEventPublisher eventPublisher,
+            ProcessedPaymentEventRepo processedPaymentEvents) {
         this.bookings = bookings;
         this.seats = seats;
         this.events = events;
@@ -66,6 +82,8 @@ public class BookingService {
         this.serviceTokens = serviceTokens;
         this.compensation = compensation;
         this.tx = tx;
+        this.eventPublisher = eventPublisher;
+        this.processedPaymentEvents = processedPaymentEvents;
     }
 
     public BookingResponse create(BookingRequest request, Long ownerId) {
@@ -282,7 +300,9 @@ public class BookingService {
                 throw new BusinessRuleException("Booking has expired");
             booking.cancel();
             releaseHolds[0] = giveSeatsBack(booking);
-            return BookingResponse.from(bookings.saveAndFlush(booking));
+            Booking saved = bookings.saveAndFlush(booking);
+            publishBookingCancelled(saved, null);
+            return BookingResponse.from(saved);
         });
         if (releaseHolds[0]) compensation.releaseNow(id);
         return response;
@@ -313,14 +333,18 @@ public class BookingService {
 
     public BookingSummaryResponse confirm(UUID id, UUID paymentId) {
         List<HoldReference> toCommit = new ArrayList<>();
+        boolean[] needsHoldCommit = new boolean[1];
         BookingSummaryResponse current = retryingConflicts(() -> {
             toCommit.clear();
+            needsHoldCommit[0] = false;
             Booking booking = bookings.findById(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
             if (!hasEventHolds(booking)) {
                 if (booking.isExpiredAt(Instant.now())) throw new BusinessRuleException("Booking has expired");
                 booking.confirm();
-                return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+                Booking saved = bookings.saveAndFlush(booking);
+                publishBookingConfirmed(saved, null);
+                return BookingSummaryResponse.from(saved);
             }
             if (booking.getStatus() == BookingStatus.CONFIRMED && paymentId != null
                     && paymentId.equals(booking.getConfirmationPaymentId()))
@@ -332,9 +356,106 @@ public class BookingService {
             // Recorded before Event is called, so an interrupted confirmation can be finished or undone.
             booking.beginConfirmation(paymentId);
             toCommit.addAll(compensation.requestCommit(booking));
+            needsHoldCommit[0] = true;
             return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
         });
-        return toCommit.isEmpty() ? current : commitHolds(id, paymentId, toCommit);
+        return needsHoldCommit[0] ? commitHolds(id, paymentId, toCommit, null, null, null) : current;
+    }
+
+    /**
+     * Handles PaymentSucceeded from Kafka idempotently by eventId, committing Event holds before marking
+     * CONFIRMED and writing BookingConfirmed to the outbox in the same transaction.
+     */
+    public BookingSummaryResponse confirmFromPayment(
+            UUID eventId, String eventType, UUID bookingId, UUID paymentId, UUID correlationId) {
+        if (isAlreadyProcessed(eventId)) {
+            return bookings.findById(bookingId).map(BookingSummaryResponse::from).orElse(null);
+        }
+        List<HoldReference> toCommit = new ArrayList<>();
+        boolean[] needsHoldCommit = new boolean[1];
+        BookingSummaryResponse current = retryingConflicts(() -> {
+            toCommit.clear();
+            needsHoldCommit[0] = false;
+            if (isAlreadyProcessed(eventId)) {
+                return bookings.findById(bookingId).map(BookingSummaryResponse::from).orElse(null);
+            }
+            Booking booking = bookings.findById(bookingId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                if (paymentId != null && !paymentId.equals(booking.getConfirmationPaymentId())) {
+                    log.warn("Ignoring PaymentSucceeded for already confirmed bookingId={} existingPaymentId={} eventPaymentId={}",
+                            bookingId, booking.getConfirmationPaymentId(), paymentId);
+                }
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(booking);
+            }
+            BookingStatus effective = booking.effectiveStatus(Instant.now());
+            if (booking.getStatus() == BookingStatus.CANCELLED
+                    || booking.getStatus() == BookingStatus.EXPIRED
+                    || effective == BookingStatus.EXPIRED) {
+                log.warn("Ignoring late {} eventId={} bookingId={} status={} effectiveStatus={}",
+                        eventType, eventId, bookingId, booking.getStatus(), effective);
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(booking);
+            }
+            if (!hasEventHolds(booking)) {
+                booking.beginConfirmation(paymentId);
+                booking.confirm();
+                Booking saved = bookings.saveAndFlush(booking);
+                publishBookingConfirmed(saved, correlationId);
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(saved);
+            }
+            booking.beginConfirmation(paymentId);
+            toCommit.addAll(compensation.requestCommit(booking));
+            needsHoldCommit[0] = true;
+            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+        });
+        return needsHoldCommit[0]
+                ? commitHolds(bookingId, paymentId, toCommit, correlationId, eventId, eventType)
+                : current;
+    }
+
+    /**
+     * Handles PaymentFailed from Kafka idempotently by eventId, cancelling PENDING bookings and releasing
+     * seats/holds while publishing BookingCancelled to the outbox in the same transaction.
+     */
+    public BookingSummaryResponse cancelFromPaymentFailure(
+            UUID eventId, String eventType, UUID bookingId, UUID paymentId, UUID correlationId) {
+        if (isAlreadyProcessed(eventId)) {
+            return bookings.findById(bookingId).map(BookingSummaryResponse::from).orElse(null);
+        }
+        boolean[] releaseHolds = new boolean[1];
+        BookingSummaryResponse response = retryingConflicts(() -> {
+            releaseHolds[0] = false;
+            if (isAlreadyProcessed(eventId)) {
+                return bookings.findById(bookingId).map(BookingSummaryResponse::from).orElse(null);
+            }
+            Booking booking = bookings.findById(bookingId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", bookingId));
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                log.warn("Ignoring PaymentFailed for already confirmed bookingId={} eventId={}", bookingId, eventId);
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(booking);
+            }
+            if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.EXPIRED) {
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(booking);
+            }
+            if (booking.isConfirming() && paymentId != null && !paymentId.equals(booking.getConfirmationPaymentId())) {
+                log.warn("Ignoring PaymentFailed for bookingId={} confirming with another paymentId", bookingId);
+                recordProcessedPaymentEvent(eventId, eventType);
+                return BookingSummaryResponse.from(booking);
+            }
+            booking.cancel();
+            releaseHolds[0] = giveSeatsBack(booking);
+            Booking saved = bookings.saveAndFlush(booking);
+            publishBookingCancelled(saved, correlationId);
+            recordProcessedPaymentEvent(eventId, eventType);
+            return BookingSummaryResponse.from(saved);
+        });
+        if (releaseHolds[0]) compensation.releaseNow(bookingId);
+        return response;
     }
 
     /** Called by the job for a confirmation that did not finish. */
@@ -343,10 +464,11 @@ public class BookingService {
         if (toCommit.isEmpty()) return;
         UUID paymentId = bookings.findById(id).map(Booking::getConfirmationPaymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
-        commitHolds(id, paymentId, toCommit);
+        commitHolds(id, paymentId, toCommit, null, null, null);
     }
 
-    private BookingSummaryResponse commitHolds(UUID id, UUID paymentId, List<HoldReference> lines) {
+    private BookingSummaryResponse commitHolds(
+            UUID id, UUID paymentId, List<HoldReference> lines, UUID correlationId, UUID eventId, String eventType) {
         for (HoldReference line : lines) {
             String authorization = null;
             try {
@@ -368,10 +490,15 @@ public class BookingService {
         return retryingConflicts(() -> {
             Booking booking = bookings.findById(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
-            if (booking.getStatus() == BookingStatus.CONFIRMED) return BookingSummaryResponse.from(booking);
-            booking.confirm();
-            compensation.markCommitted(booking);
-            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+            if (isAlreadyProcessed(eventId)) return BookingSummaryResponse.from(booking);
+            if (booking.getStatus() != BookingStatus.CONFIRMED) {
+                booking.confirm();
+                compensation.markCommitted(booking);
+                bookings.saveAndFlush(booking);
+                publishBookingConfirmed(booking, correlationId);
+            }
+            recordProcessedPaymentEvent(eventId, eventType);
+            return BookingSummaryResponse.from(booking);
         });
     }
 
@@ -383,7 +510,8 @@ public class BookingService {
             if (!booking.isConfirming() || !booking.isExpiredAt(Instant.now())) return false;
             booking.expire();
             compensation.requestRelease(booking);
-            bookings.saveAndFlush(booking);
+            Booking saved = bookings.saveAndFlush(booking);
+            publishBookingExpired(saved, null);
             return true;
         });
     }
@@ -400,10 +528,40 @@ public class BookingService {
             // Older rows may have no local inventory to give back.
             if (hasEventHolds(booking) || seats.existsById(booking.getEventId()))
                 releaseHolds[0] = giveSeatsBack(booking);
-            return BookingSummaryResponse.from(bookings.saveAndFlush(booking));
+            Booking saved = bookings.saveAndFlush(booking);
+            publishBookingExpired(saved, null);
+            return BookingSummaryResponse.from(saved);
         });
         if (releaseHolds[0]) compensation.releaseNow(id);
         return response;
+    }
+
+    private boolean isAlreadyProcessed(UUID eventId) {
+        return eventId != null && processedPaymentEvents != null && processedPaymentEvents.existsById(eventId);
+    }
+
+    private void recordProcessedPaymentEvent(UUID eventId, String eventType) {
+        if (eventId != null && processedPaymentEvents != null && !processedPaymentEvents.existsById(eventId)) {
+            processedPaymentEvents.save(new ProcessedPaymentEvent(eventId, eventType));
+        }
+    }
+
+    private void publishBookingConfirmed(Booking booking, UUID correlationId) {
+        if (eventPublisher != null) {
+            eventPublisher.publishBookingConfirmed(booking, correlationId);
+        }
+    }
+
+    private void publishBookingCancelled(Booking booking, UUID correlationId) {
+        if (eventPublisher != null) {
+            eventPublisher.publishBookingCancelled(booking, correlationId);
+        }
+    }
+
+    private void publishBookingExpired(Booking booking, UUID correlationId) {
+        if (eventPublisher != null) {
+            eventPublisher.publishBookingExpired(booking, correlationId);
+        }
     }
 
     private static boolean hasEventHolds(Booking booking) {

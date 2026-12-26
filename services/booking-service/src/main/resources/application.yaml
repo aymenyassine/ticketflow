@@ -21,6 +21,22 @@ spring:
         enabled: true
         alphanumeric-ids:
           enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 7000
+    consumer:
+      group-id: booking-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 eureka:
   client:
@@ -37,6 +53,15 @@ ticketflow:
       delay: PT30S
       # Kept that long: references of attempts that never became a booking.
       retention: P7D
+    outbox:
+      enabled: true
+      topic: booking.events.v1
+      dlq-topic: booking.events.v1.dlq
+      max-attempts: 5
+      delay: PT1S
+    payment-consumer:
+      enabled: true
+      payment-topic: payment.events.v1
 
 management:
   health:

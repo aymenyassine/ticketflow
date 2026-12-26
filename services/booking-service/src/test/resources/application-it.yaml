@@ -1,0 +1,30 @@
+# TF-016 — Profil de test d'intégration (Testcontainers MySQL).
+# La DataSource est injectée dynamiquement par @ServiceConnection ;
+# on se contente d'activer DDL et de couper les services externes.
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false       # remplacé par DynamicPropertySource dans les IT
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+  flyway:
+    enabled: false         # DDL géré par Hibernate en mode test
+
+eureka:
+  client:
+    enabled: false
+
+ticketflow:
+  booking:
+    distributed-inventory: false
+    # Token URI fictif — ServiceTokenProvider n'est pas appelé en mode
+    # distributed-inventory=false
+    token-uri: http://localhost:9999/fake/token
+    client-id: booking-service-it
+    client-secret: not-used

@@ -1,10 +1,12 @@
 import { type Routes } from '@angular/router';
 
+import { authGuard } from './core/auth/auth.guard';
 import { organizerGuard } from './core/auth/organizer.guard';
 import { EventAdminPageComponent } from './features/admin/event-admin-page.component';
 import { EventEditorComponent } from './features/admin/event-editor.component';
 import { CatalogPageComponent } from './features/catalog/catalog-page.component';
 import { EventDetailComponent } from './features/catalog/event-detail.component';
+import { BookingStateComponent } from './shared/booking-state/booking-state.component';
 
 export const routes: Routes = [
   {
@@ -21,6 +23,12 @@ export const routes: Routes = [
     path: 'events/:id',
     component: EventDetailComponent,
     title: 'TicketFlow — Détail événement',
+  },
+  {
+    path: 'bookings/:id',
+    canActivate: [authGuard],
+    component: BookingStateComponent,
+    title: 'TicketFlow — État de la réservation',
   },
   {
     path: 'admin/events',

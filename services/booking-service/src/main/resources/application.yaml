@@ -2,6 +2,10 @@
 spring:
   application:
     name: booking-service
+  jpa:
+    open-in-view: false
+  flyway:
+    baseline-on-migrate: true
   config:
     import: optional:configserver:http://localhost:8888
   cloud:
@@ -28,6 +32,11 @@ ticketflow:
     token-uri: ${TICKETFLOW_BOOKING_TOKEN_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}
     client-id: ${TICKETFLOW_BOOKING_CLIENT_ID:booking-service}
     client-secret: ${TICKETFLOW_BOOKING_CLIENT_SECRET:}
+    inventory-job:
+      enabled: true
+      delay: PT30S
+      # Kept that long: references of attempts that never became a booking.
+      retention: P7D
 
 management:
   health:
@@ -61,6 +70,8 @@ resilience4j:
         baseConfig: default
       EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
         baseConfig: default
+      EventInventoryFeignClientreverseCommitUUIDUUIDStringInventoryCommitRequest:
+        baseConfig: default
       CustomerFeignClientmeString:
         baseConfig: default
       CustomerFeignClienteligibilityString:
@@ -78,6 +89,8 @@ resilience4j:
       EventInventoryFeignClientreleaseUUIDUUIDString:
         baseConfig: default
       EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
+        baseConfig: default
+      EventInventoryFeignClientreverseCommitUUIDUUIDStringInventoryCommitRequest:
         baseConfig: default
       CustomerFeignClientmeString:
         baseConfig: default

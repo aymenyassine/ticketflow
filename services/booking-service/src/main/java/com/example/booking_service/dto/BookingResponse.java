@@ -18,7 +18,7 @@ public record BookingResponse(UUID id, Long customerId, UUID eventId, String eve
                 : booking.getLines().stream().map(LineResponse::from).toList();
         return new BookingResponse(booking.getId(), booking.getCustomerId(), booking.getEventId(),
                 booking.getEventTitle(), booking.getQuantity(), booking.getUnitPrice(),
-                booking.getTotalPrice(), booking.getStatus(), booking.getCreatedAt(),
+                booking.getTotalPrice(), booking.effectiveStatus(Instant.now()), booking.getCreatedAt(),
                 booking.getIdempotencyKey(), booking.getExpiresAt(), lineResponses);
     }
 

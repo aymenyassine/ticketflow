@@ -25,6 +25,10 @@ ticketflow:
     distributed-inventory: false
     inventory-job:
       enabled: false
+    outbox:
+      enabled: false
+    payment-consumer:
+      enabled: false
     # Token URI fictif — ServiceTokenProvider n'est pas appelé en mode
     # distributed-inventory=false
     token-uri: http://localhost:9999/fake/token

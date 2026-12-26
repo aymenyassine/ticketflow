@@ -20,3 +20,7 @@ ticketflow:
     distributed-inventory: false
     inventory-job:
       enabled: false
+    outbox:
+      enabled: false
+    payment-consumer:
+      enabled: false

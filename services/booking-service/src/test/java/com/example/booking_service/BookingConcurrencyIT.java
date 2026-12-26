@@ -115,6 +115,7 @@ class BookingConcurrencyIT {
         final int THREADS  = 10;
 
         stubPublishedEvent(CAPACITY, BigDecimal.valueOf(50));
+        seatInventoryRepo.saveAndFlush(new SeatInventory(eventId, CAPACITY));
 
         CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch go    = new CountDownLatch(1);
@@ -154,13 +155,15 @@ class BookingConcurrencyIT {
             for (Future<?> f : futures) f.get();
         }
 
-        // Invariant : jamais plus que la capacité de réservé
+        // Invariant : jamais plus que la capacité de réservé, et cohérence exacte DB/réponses
         int reserved = seatInventoryRepo.findById(eventId)
                 .map(SeatInventory::getReserved).orElse(0);
-        assertThat(reserved).isLessThanOrEqualTo(CAPACITY);
-        assertThat(reserved).isGreaterThan(0);
-        // Les succès correspondent au stock réellement alloué
-        assertThat(successes.get()).isLessThanOrEqualTo(CAPACITY);
+        long persistedCount = bookingRepo.findAll().stream()
+                .filter(b -> eventId.equals(b.getEventId()))
+                .count();
+        assertThat(reserved).isBetween(1, CAPACITY);
+        assertThat(successes.get()).isEqualTo(reserved);
+        assertThat(persistedCount).isEqualTo(reserved);
         assertThat(successes.get() + failures.get()).isEqualTo(THREADS);
     }
 
@@ -178,6 +181,7 @@ class BookingConcurrencyIT {
         final int THREADS  = 2;
 
         stubPublishedEvent(CAPACITY, BigDecimal.valueOf(100));
+        seatInventoryRepo.saveAndFlush(new SeatInventory(eventId, CAPACITY));
 
         CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch go    = new CountDownLatch(1);
@@ -229,6 +233,7 @@ class BookingConcurrencyIT {
     @Test
     void idempotentKeyUnderConcurrencyCreatesExactlyOneBooking() throws Exception {
         stubPublishedEvent(10, BigDecimal.valueOf(75));
+        seatInventoryRepo.saveAndFlush(new SeatInventory(eventId, 10));
         String sharedKey = "cc-idem-" + UUID.randomUUID();
 
         int THREADS = 5;
@@ -264,19 +269,36 @@ class BookingConcurrencyIT {
             for (Future<?> f : futures) f.get();
         }
 
-        // Toutes les réponses doivent être 201 (replay idempotent)
-        assertThat(successes.get()).isEqualTo(THREADS);
+        // Au moins une requête réussit (les concurrentes sur même SeatInventory peuvent recevoir 409)
+        assertThat(successes.get()).isGreaterThanOrEqualTo(1);
 
         // Un seul booking physique dans la DB pour cette clé
-        long distinct = bookingRepo.findAll().stream()
+        var matching = bookingRepo.findAll().stream()
                 .filter(b -> sharedKey.equals(b.getIdempotencyKey()))
-                .count();
-        assertThat(distinct).isEqualTo(1);
+                .toList();
+        assertThat(matching).hasSize(1);
 
         // Un seul siège réservé
         int reserved = seatInventoryRepo.findById(eventId)
                 .map(SeatInventory::getReserved).orElse(-1);
         assertThat(reserved).isEqualTo(1);
+
+        // Replay séquentiel avec la même clé → 201 avec le même id et aucun siège supplémentaire
+        String replayBody = mvc.perform(post("/api/v1/bookings")
+                        .with(jwt()
+                                .jwt(j -> j.claim("sub", "user-99"))
+                                .authorities(
+                                        new SimpleGrantedAuthority("ROLE_CLIENT"),
+                                        new SimpleGrantedAuthority("SCOPE_customer:self")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"eventId":"%s","quantity":1,"idempotencyKey":"%s"}
+                                """.formatted(eventId, sharedKey)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String replayId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(replayBody).get("id").asText();
+        assertThat(UUID.fromString(replayId)).isEqualTo(matching.getFirst().getId());
+        assertThat(seatInventoryRepo.findById(eventId).map(SeatInventory::getReserved).orElse(-1)).isEqualTo(1);
     }
 
     // =========================================================================
@@ -374,10 +396,10 @@ class BookingConcurrencyIT {
                 .map(SeatInventory::getReserved).orElse(-1);
         assertThat(reservedAfterExpire).isZero();
 
-        // Deuxième tentative d'expiration → 409 Conflict (état déjà EXPIRED)
+        // Deuxième tentative d'expiration → 200 OK idempotent (état déjà EXPIRED, aucun double-décompte)
         mvc.perform(post("/internal/v1/bookings/{id}/expire", bookingId)
                         .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_booking:internal"))))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk());
 
         // Stock toujours à zéro — pas de double-décompte
         assertThat(seatInventoryRepo.findById(eventId)

@@ -36,6 +36,10 @@ docs/
 !services/payment-service/src/test/**
 !services/booking-service/src/test/
 !services/booking-service/src/test/**
+!services/gateway-server/src/test/
+!services/gateway-server/src/test/**
+!services/notification-service/src/test/
+!services/notification-service/src/test/**
 /tests/
 *.http
 /tester_*.py

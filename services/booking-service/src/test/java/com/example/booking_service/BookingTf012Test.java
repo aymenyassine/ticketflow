@@ -209,10 +209,16 @@ class BookingTf012Test {
                 .andExpect(status().isNotFound());
 
         // Confirm transition -> confirmed=200, payable=404, cancel=409
+        var ticket = jwt().jwt(j -> j.claim("azp", "ticket-service"))
+                .authorities(new SimpleGrantedAuthority("SCOPE_booking:internal"));
+        mvc.perform(post("/internal/v1/bookings/{id}/confirm", bookingId).with(ticket))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/internal/v1/bookings/{id}/payable", bookingId).with(ticket))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/internal/v1/bookings/{id}/confirm", bookingId).with(internalJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
-        mvc.perform(get("/internal/v1/bookings/{id}/confirmed", bookingId).with(internalJwt))
+        mvc.perform(get("/internal/v1/bookings/{id}/confirmed", bookingId).with(ticket))
                 .andExpect(status().isOk());
         mvc.perform(get("/internal/v1/bookings/{id}/payable", bookingId).with(internalJwt))
                 .andExpect(status().isNotFound());

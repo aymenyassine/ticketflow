@@ -592,7 +592,7 @@ public class BookingService {
     public BookingSummaryResponse getConfirmed(UUID id) {
         return bookings.findById(id)
                 .filter(b -> b.getStatus() == BookingStatus.CONFIRMED)
-                .map(BookingSummaryResponse::from)
+                .map(BookingSummaryResponse::confirmed)
                 .orElseThrow(() -> new ResourceNotFoundException("Confirmed booking", id));
     }
 

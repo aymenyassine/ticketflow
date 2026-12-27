@@ -79,6 +79,9 @@ class GatewayAccessTest {
         assertEquals(401, status(request(PROFILE)));
         assertEquals(200, status(request(PROFILE).header("Authorization", bearer)));
         assertEquals(403, status(request("/customer-service/internal/v1/customers/me").header("Authorization", bearer)));
+        assertEquals(403, status(request("/ticket-service/internal/v1/bookings/123/ticket-usage").header("Authorization", bearer)));
+        assertEquals(403, status(request("/ticket-service/api/v1/tickets/verify")
+                .POST(HttpRequest.BodyPublishers.noBody()).header("Authorization", bearer)));
         assertEquals(403, status(request(PROFILE).header("Authorization", "Bearer " + token("SUPPORT", "ticketflow-api", future))));
         assertEquals(401, status(request(PROFILE).header("Authorization", "Bearer " + token("CLIENT", "other-api", future))));
         assertEquals(401, status(request(PROFILE).header("Authorization", "Bearer " + token("CLIENT", "ticketflow-api", future.minusSeconds(600)))));

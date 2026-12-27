@@ -64,6 +64,13 @@ ticketflow:
       payment-topic: payment.events.v1
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: never
   health:
     circuitbreakers:
       enabled: true

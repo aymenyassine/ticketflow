@@ -24,6 +24,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")
                     .requestMatchers(HttpMethod.POST, "/actuator/refresh").hasRole("ADMIN")
                     .requestMatchers(HttpMethod.GET, "/internal/v1/customers/me", "/internal/v1/customers/me/eligibility").access(
                             AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasRole("CLIENT"),

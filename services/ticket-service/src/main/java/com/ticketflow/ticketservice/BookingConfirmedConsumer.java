@@ -32,26 +32,28 @@ public class BookingConfirmedConsumer {
             autoStartup = "${ticketflow.ticket.listener:true}")
     public void consume(String raw) {
         var event = reader.read(raw);
-        UUID id = event.aggregateId();
-        if ("BookingCancelled".equals(event.eventType())) {
-            service.cancel(event.eventId(), id);
-            return;
-        }
-        if (!"BookingConfirmed".equals(event.eventType()) || tickets.alreadyHandled(id)) return;
-        var payload = event.payload();
-        String token = tokens.authorizationHeader();
-        ConfirmedBookingView booking;
-        try {
-            booking = bookings.confirmed(id, token);
-        } catch (RuntimeException failure) {
-            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                if (cause instanceof feign.FeignException.Unauthorized) tokens.invalidate(token);
+        try (var ignored = DomainEventReader.correlationScope(event)) {
+            UUID id = event.aggregateId();
+            if ("BookingCancelled".equals(event.eventType())) {
+                service.cancel(event.eventId(), id);
+                return;
             }
-            throw failure;
+            if (!"BookingConfirmed".equals(event.eventType()) || tickets.alreadyHandled(id)) return;
+            var payload = event.payload();
+            String token = tokens.authorizationHeader();
+            ConfirmedBookingView booking;
+            try {
+                booking = bookings.confirmed(id, token);
+            } catch (RuntimeException failure) {
+                for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof feign.FeignException.Unauthorized) tokens.invalidate(token);
+                }
+                throw failure;
+            }
+            if (booking == null) throw new IllegalStateException("Missing Booking response");
+            var seats = booking.seats(id, payload.path("customerId").asLong(),
+                    UUID.fromString(payload.path("eventId").asString()), payload.path("quantity").asInt());
+            service.issue(event.eventId(), event.correlationId(), booking, seats);
         }
-        if (booking == null) throw new IllegalStateException("Missing Booking response");
-        var seats = booking.seats(id, payload.path("customerId").asLong(),
-                UUID.fromString(payload.path("eventId").asString()), payload.path("quantity").asInt());
-        service.issue(event.eventId(), event.correlationId(), booking, seats);
     }
 }

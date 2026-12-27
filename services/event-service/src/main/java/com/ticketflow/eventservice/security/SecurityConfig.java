@@ -24,6 +24,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/*").permitAll()
                     .requestMatchers("/api/v1/admin/events", "/api/v1/admin/events/**").hasAnyRole("ORGANISATEUR", "ADMIN")
                     .requestMatchers(HttpMethod.POST, holds, holds + "/{holdId}/commit",

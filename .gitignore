@@ -41,6 +41,10 @@ docs/
 !services/gateway-server/src/test/**
 !services/notification-service/src/test/
 !services/notification-service/src/test/**
+!security-common/src/test/
+!security-common/src/test/**
+!services/customer-service/src/test/
+!services/customer-service/src/test/**
 !services/ticket-service/src/test/
 !services/ticket-service/src/test/**
 /tests/

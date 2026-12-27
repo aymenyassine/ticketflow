@@ -1,0 +1,1103 @@
+{
+  "info": {
+    "_postman_id": "tf022-backend-demo-v1",
+    "name": "TicketFlow - TF-022 Démo Backend Complète (OIDC -> Event -> Booking -> Payment -> Ticket -> Staff -> Notification)",
+    "description": "Scénario complet de démonstration backend TF-022 via API Gateway (8080) et Keycloak (8180).\n\nDéroulé :\n0. Préparation Keycloak : active Direct Access Grants sur ticketflow-web et crée les utilisateurs orga.demo (ORGANISATEUR), client.demo (CLIENT), staff.demo (STAFF).\n1. Organisateur : crée lieu, catégorie, événement DRAFT, publie l'événement et lit le catalogue public.\n2. Client : crée son profil (/customers/me) et réserve un billet.\n3. Paiement : crée une tentative PENDING, envoie le webhook signé SUCCEEDED, vérifie la confirmation de la réservation.\n4. Billets & Staff : lit /tickets/me (VALID), attribue ticket_events au STAFF dans Keycloak, scanne /tickets/verify (200 puis 409), vérifie statut USED.\n5. Notifications : lit /notifications/me et vérifie BookingConfirmed + TicketIssued (SENT, correlationId).\n6. Contrôles négatifs : vérifie que /internal/** est refusé (403) avec un jeton utilisateur.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayUrl", "value": "http://localhost:8080" },
+    { "key": "keycloakUrl", "value": "http://localhost:8180" },
+    { "key": "kcAdminUser", "value": "admin" },
+    { "key": "kcAdminPassword", "value": "" },
+    { "key": "organizerUsername", "value": "orga.demo" },
+    { "key": "organizerPassword", "value": "Orga-Demo-123" },
+    { "key": "clientUsername", "value": "client.demo" },
+    { "key": "clientPassword", "value": "Client-Demo-123" },
+    { "key": "staffUsername", "value": "staff.demo" },
+    { "key": "staffPassword", "value": "Staff-Demo-123" },
+    { "key": "webhookSecret", "value": "dev-local-webhook-secret" },
+    { "key": "kcAdminToken", "value": "" },
+    { "key": "kcWebClientUuid", "value": "" },
+    { "key": "kcWebClientRep", "value": "" },
+    { "key": "kcRoleRep", "value": "" },
+    { "key": "organizerUserId", "value": "" },
+    { "key": "clientUserId", "value": "" },
+    { "key": "staffUserId", "value": "" },
+    { "key": "organizerToken", "value": "" },
+    { "key": "clientToken", "value": "" },
+    { "key": "staffToken", "value": "" },
+    { "key": "runTag", "value": "" },
+    { "key": "venueId", "value": "" },
+    { "key": "categoryId", "value": "" },
+    { "key": "eventId", "value": "" },
+    { "key": "tierId", "value": "" },
+    { "key": "customerId", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "paymentId", "value": "" },
+    { "key": "ticketId", "value": "" },
+    { "key": "ticketCode", "value": "" },
+    { "key": "webhookTimestamp", "value": "" },
+    { "key": "webhookSignature", "value": "" },
+    { "key": "webhookRawBody", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Préparation Keycloak (Admin)",
+      "item": [
+        {
+          "name": "0.1 Login admin Keycloak (master)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "url": "{{keycloakUrl}}/realms/master/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "admin-cli", "type": "text" },
+                { "key": "username", "value": "{{kcAdminUser}}", "type": "text" },
+                { "key": "password", "value": "{{kcAdminPassword}}", "type": "text" }
+              ]
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Token admin Keycloak obtenu', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('kcAdminToken', pm.response.json().access_token);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.2 Lire client ticketflow-web",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/clients?clientId=ticketflow-web"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Client ticketflow-web trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const client = pm.response.json()[0];",
+                "  pm.collectionVariables.set('kcWebClientUuid', client.id);",
+                "  client.directAccessGrantsEnabled = true;",
+                "  pm.collectionVariables.set('kcWebClientRep', JSON.stringify(client));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.3 Activer Direct Access Grants sur ticketflow-web",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/clients/{{kcWebClientUuid}}",
+            "body": { "mode": "raw", "raw": "{{kcWebClientRep}}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Client mis à jour (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.4 Créer utilisateur ORGANISATEUR",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"{{organizerUsername}}\",\"email\":\"{{organizerUsername}}@ticketflow.local\",\"firstName\":\"Orga\",\"lastName\":\"Demo\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[]}"
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('ORGANISATEUR créé ou existant', () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));"]
+            }
+          }]
+        },
+        {
+          "name": "0.5 ID Keycloak ORGANISATEUR",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users?exact=true&username={{organizerUsername}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('ID ORGANISATEUR trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('organizerUserId', pm.response.json()[0].id);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.6 Mot de passe ORGANISATEUR",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{organizerUserId}}/reset-password",
+            "body": { "mode": "raw", "raw": "{\"type\":\"password\",\"value\":\"{{organizerPassword}}\",\"temporary\":false}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Mot de passe défini (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.7 Lire rôle ORGANISATEUR",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/roles/ORGANISATEUR"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Rôle ORGANISATEUR trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const r = pm.response.json();",
+                "  pm.collectionVariables.set('kcRoleRep', JSON.stringify([{ id: r.id, name: r.name }]));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.8 Assigner rôle ORGANISATEUR",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{organizerUserId}}/role-mappings/realm",
+            "body": { "mode": "raw", "raw": "{{kcRoleRep}}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Rôle assigné (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.9 Créer utilisateur CLIENT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"{{clientUsername}}\",\"email\":\"{{clientUsername}}@ticketflow.local\",\"firstName\":\"Client\",\"lastName\":\"Demo\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[]}"
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('CLIENT créé ou existant', () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));"]
+            }
+          }]
+        },
+        {
+          "name": "0.10 ID Keycloak CLIENT",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users?exact=true&username={{clientUsername}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('ID CLIENT trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('clientUserId', pm.response.json()[0].id);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.11 Mot de passe CLIENT",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{clientUserId}}/reset-password",
+            "body": { "mode": "raw", "raw": "{\"type\":\"password\",\"value\":\"{{clientPassword}}\",\"temporary\":false}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Mot de passe défini (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.12 Lire rôle CLIENT",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/roles/CLIENT"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Rôle CLIENT trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const r = pm.response.json();",
+                "  pm.collectionVariables.set('kcRoleRep', JSON.stringify([{ id: r.id, name: r.name }]));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.13 Assigner rôle CLIENT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{clientUserId}}/role-mappings/realm",
+            "body": { "mode": "raw", "raw": "{{kcRoleRep}}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Rôle assigné (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.14 Créer utilisateur STAFF",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\":\"{{staffUsername}}\",\"email\":\"{{staffUsername}}@ticketflow.local\",\"firstName\":\"Staff\",\"lastName\":\"Demo\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[]}"
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('STAFF créé ou existant', () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));"]
+            }
+          }]
+        },
+        {
+          "name": "0.15 ID Keycloak STAFF",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users?exact=true&username={{staffUsername}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('ID STAFF trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('staffUserId', pm.response.json()[0].id);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.16 Mot de passe STAFF",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{staffUserId}}/reset-password",
+            "body": { "mode": "raw", "raw": "{\"type\":\"password\",\"value\":\"{{staffPassword}}\",\"temporary\":false}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Mot de passe défini (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "0.17 Lire rôle STAFF",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{kcAdminToken}}" }],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/roles/STAFF"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Rôle STAFF trouvé', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const r = pm.response.json();",
+                "  pm.collectionVariables.set('kcRoleRep', JSON.stringify([{ id: r.id, name: r.name }]));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "0.18 Assigner rôle STAFF",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{staffUserId}}/role-mappings/realm",
+            "body": { "mode": "raw", "raw": "{{kcRoleRep}}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Rôle assigné (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "1. Organisateur : créer et publier un événement",
+      "item": [
+        {
+          "name": "1.1 Gateway Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/actuator/health"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Gateway UP (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.expect(pm.response.json().status).to.eql('UP');",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "1.2 Login ORGANISATEUR",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "url": "{{keycloakUrl}}/realms/ticketflow/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "ticketflow-web", "type": "text" },
+                { "key": "username", "value": "{{organizerUsername}}", "type": "text" },
+                { "key": "password", "value": "{{organizerPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Token ORGANISATEUR obtenu', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('organizerToken', pm.response.json().access_token);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "1.3 Créer lieu (venue)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{organizerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/event-service/api/v1/admin/events/venues",
+            "body": { "mode": "raw", "raw": "{\"name\":\"Salle Demo {{runTag}}\",\"city\":\"Casablanca\",\"address\":\"Bd Demo\"}" }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('runTag', String(Date.now()));"] }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lieu créé (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('venueId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Créer catégorie",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{organizerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/event-service/api/v1/admin/events/categories",
+            "body": { "mode": "raw", "raw": "{\"name\":\"Concert Demo {{runTag}}\"}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Catégorie créée (201)', () => {",
+                "  pm.response.to.have.status(201);",
+                "  pm.collectionVariables.set('categoryId', pm.response.json().id);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "1.5 Créer événement DRAFT",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{organizerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/event-service/api/v1/admin/events",
+            "body": { "mode": "raw", "raw": "{{eventCreateBody}}" }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const day = 24 * 3600 * 1000;",
+                  "const now = Date.now();",
+                  "const startsAt = new Date(now + 30 * day);",
+                  "const endsAt = new Date(startsAt.getTime() + 3 * 3600 * 1000);",
+                  "const salesStart = new Date(now - 3600 * 1000);",
+                  "const salesEnd = new Date(startsAt.getTime() - 3600 * 1000);",
+                  "pm.variables.set('eventCreateBody', JSON.stringify({",
+                  "  title: 'TF-022 Demo ' + pm.collectionVariables.get('runTag'),",
+                  "  description: 'Événement démo TF-022',",
+                  "  startsAt: startsAt.toISOString(),",
+                  "  endsAt: endsAt.toISOString(),",
+                  "  capacity: 100,",
+                  "  venueId: pm.collectionVariables.get('venueId'),",
+                  "  categoryId: pm.collectionVariables.get('categoryId'),",
+                  "  tiers: [{ name: 'Standard', price: 150.00, capacity: 100, maxPerOrder: 5, salesStart: salesStart.toISOString(), salesEnd: salesEnd.toISOString() }]",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Événement DRAFT créé (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const e = pm.response.json();",
+                  "  pm.expect(e.status).to.eql('DRAFT');",
+                  "  pm.collectionVariables.set('eventId', e.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.6 Publier l'événement",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{organizerToken}}" },
+              { "key": "X-Correlation-ID", "value": "{{$guid}}" }
+            ],
+            "url": "{{gatewayUrl}}/event-service/api/v1/admin/events/{{eventId}}/publish"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Événement PUBLISHED (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.expect(pm.response.json().status).to.eql('PUBLISHED');",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "1.7 Catalogue public : récupérer tierId",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/event-service/api/v1/events/{{eventId}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Catalogue public (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const e = pm.response.json();",
+                "  pm.collectionVariables.set('tierId', e.tiers[0].id);",
+                "});"
+              ]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "2. Client : profil et réservation",
+      "item": [
+        {
+          "name": "2.1 Login CLIENT",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "url": "{{keycloakUrl}}/realms/ticketflow/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "ticketflow-web", "type": "text" },
+                { "key": "username", "value": "{{clientUsername}}", "type": "text" },
+                { "key": "password", "value": "{{clientPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Token CLIENT obtenu', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('clientToken', pm.response.json().access_token);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "2.2 Créer profil client",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/customer-service/api/v1/customers/me",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"firstName\":\"Client\",\"lastName\":\"Demo\",\"email\":\"{{clientUsername}}@ticketflow.local\",\"phone\":\"0600000000\"}"
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Profil créé ou existant', () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));"]
+            }
+          }]
+        },
+        {
+          "name": "2.3 Lire profil client",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/customer-service/api/v1/customers/me"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Profil client chargé (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.collectionVariables.set('customerId', String(pm.response.json().id));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "2.4 Créer réservation",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings",
+            "body": { "mode": "raw", "raw": "{{bookingCreateBody}}" }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'tf022-bk-' + pm.variables.replaceIn('{{$guid}}');",
+                  "pm.variables.set('bookingCreateBody', JSON.stringify({",
+                  "  eventId: pm.collectionVariables.get('eventId'),",
+                  "  tierId: pm.collectionVariables.get('tierId'),",
+                  "  quantity: 1,",
+                  "  idempotencyKey: key",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Réservation PENDING créée (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql('PENDING');",
+                  "  pm.collectionVariables.set('bookingId', b.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Paiement et confirmation",
+      "item": [
+        {
+          "name": "3.1 Créer tentative de paiement PENDING",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"bookingId\":\"{{bookingId}}\",\"idempotencyKey\":\"{{paymentIdempotencyKey}}\",\"simulatedOutcome\":\"PENDING\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.variables.set('paymentIdempotencyKey', 'tf022-pay-' + pm.variables.replaceIn('{{$guid}}'));"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tentative PENDING créée (201)', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('paymentId', pm.response.json().id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Webhook signé SUCCEEDED",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Webhook-Timestamp", "value": "{{webhookTimestamp}}" },
+              { "key": "X-Webhook-Signature", "value": "{{webhookSignature}}" }
+            ],
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/webhooks/provider",
+            "body": { "mode": "raw", "raw": "{{webhookRawBody}}" }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Math.floor(Date.now() / 1000);",
+                  "const raw = JSON.stringify({ providerEventId: 'tf022-evt-' + pm.variables.replaceIn('{{$guid}}'), paymentId: pm.collectionVariables.get('paymentId'), status: 'SUCCEEDED' });",
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + raw, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('webhookTimestamp', String(ts));",
+                  "pm.collectionVariables.set('webhookSignature', sig);",
+                  "pm.collectionVariables.set('webhookRawBody', raw);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Webhook accepté (204)', () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Vérifier paiement SUCCEEDED",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/payment-service/api/v1/payments/attempts/{{paymentId}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Paiement SUCCEEDED (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.expect(pm.response.json().status).to.eql('SUCCEEDED');",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "3.4 Vérifier réservation CONFIRMED",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Réservation confirmée (CONFIRMED)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  pm.expect(pm.response.json().status).to.eql('CONFIRMED');",
+                "});"
+              ]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "4. Billet & Vérification STAFF",
+      "item": [
+        {
+          "name": "4.1 Mes billets (/tickets/me -> VALID)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/ticket-service/api/v1/tickets/me"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Billet émis et VALID', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const list = pm.response.json();",
+                "  const bookingId = pm.collectionVariables.get('bookingId');",
+                "  const ticket = list.find(t => t.bookingId === bookingId);",
+                "  pm.expect(ticket, 'Ticket for bookingId').to.be.an('object');",
+                "  pm.expect(ticket.status).to.eql('VALID');",
+                "  pm.expect(ticket.code).to.be.a('string').and.not.empty;",
+                "  pm.collectionVariables.set('ticketId', ticket.id);",
+                "  pm.collectionVariables.set('ticketCode', ticket.code);",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "4.2 Attribuer ticket_events au STAFF (Keycloak)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{kcAdminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{keycloakUrl}}/admin/realms/ticketflow/users/{{staffUserId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"attributes\":{\"ticket_events\":[\"{{eventId}}\"]}}"
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Attribut ticket_events mis à jour (204)', () => pm.response.to.have.status(204));"]
+            }
+          }]
+        },
+        {
+          "name": "4.3 Login STAFF",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "url": "{{keycloakUrl}}/realms/ticketflow/protocol/openid-connect/token",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "ticketflow-web", "type": "text" },
+                { "key": "username", "value": "{{staffUsername}}", "type": "text" },
+                { "key": "password", "value": "{{staffPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Token STAFF obtenu avec ticket_events', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const token = pm.response.json().access_token;",
+                "  pm.collectionVariables.set('staffToken', token);",
+                "  const b64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                "  const claims = JSON.parse(atob(b64 + '='.repeat((4 - b64.length % 4) % 4)));",
+                "  pm.expect(claims.realm_access.roles).to.include('STAFF');",
+                "  pm.expect(claims.ticket_events).to.include(pm.collectionVariables.get('eventId'));",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "4.4 Vérifier le billet (STAFF /verify -> 200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staffToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/ticket-service/api/v1/tickets/verify",
+            "body": { "mode": "raw", "raw": "{\"code\":\"{{ticketCode}}\"}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Billet validé et marqué USED (200)', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const res = pm.response.json();",
+                "  pm.expect(res.ticketId).to.eql(pm.collectionVariables.get('ticketId'));",
+                "  pm.expect(res.usedAt).to.be.a('string');",
+                "});"
+              ]
+            }
+          }]
+        },
+        {
+          "name": "4.5 Double scan du billet (409 Conflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staffToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/ticket-service/api/v1/tickets/verify",
+            "body": { "mode": "raw", "raw": "{\"code\":\"{{ticketCode}}\"}" }
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Double scan refusé (409)', () => pm.response.to.have.status(409));"]
+            }
+          }]
+        },
+        {
+          "name": "4.6 Mes billets après scan (/tickets/me -> USED)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/ticket-service/api/v1/tickets/me"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Billet désormais USED', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const ticket = pm.response.json().find(t => t.id === pm.collectionVariables.get('ticketId'));",
+                "  pm.expect(ticket.status).to.eql('USED');",
+                "});"
+              ]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "5. Notifications",
+      "item": [
+        {
+          "name": "5.1 Mes notifications (/notifications/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/notification-service/api/v1/notifications/me"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Notifications BookingConfirmed + TicketIssued enregistrées', () => {",
+                "  pm.response.to.have.status(200);",
+                "  const list = pm.response.json();",
+                "  pm.expect(list).to.be.an('array').and.not.empty;",
+                "  const types = list.map(n => n.eventType);",
+                "  pm.expect(types).to.include('BookingConfirmed');",
+                "  pm.expect(types).to.include('TicketIssued');",
+                "  list.forEach(n => pm.expect(n.correlationId).to.be.a('string').and.not.empty);",
+                "});"
+              ]
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "6. Contrôles négatifs (/internal/** -> 403)",
+      "item": [
+        {
+          "name": "6.1 Refus /customer-service/internal/** (403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/customer-service/internal/v1/customers/me"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Endpoint interne refusé (403)', () => pm.response.to.have.status(403));"]
+            }
+          }]
+        },
+        {
+          "name": "6.2 Refus /booking-service/internal/** (403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/booking-service/internal/v1/bookings/{{bookingId}}/confirmed"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Endpoint interne refusé (403)', () => pm.response.to.have.status(403));"]
+            }
+          }]
+        },
+        {
+          "name": "6.3 Refus /ticket-service/internal/** (403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{clientToken}}" }],
+            "url": "{{gatewayUrl}}/ticket-service/internal/v1/bookings/{{bookingId}}/ticket-usage"
+          },
+          "event": [{
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": ["pm.test('Endpoint interne refusé (403)', () => pm.response.to.have.status(403));"]
+            }
+          }]
+        }
+      ]
+    }
+  ]
+}

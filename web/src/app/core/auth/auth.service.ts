@@ -5,6 +5,7 @@ export const ACCESS_TOKEN_STORAGE_KEY = 'ticketflow_access_token';
 const BASE64_URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
 
 interface JwtClaims {
+  readonly expiresAt: number | null;
   readonly sub: string | null;
   readonly roles: readonly string[];
 }
@@ -89,7 +90,7 @@ function decodeJwtPayload(rawToken: string | null): JwtClaims | null {
   const sub = typeof rawSub === 'string' && rawSub.trim().length > 0 ? rawSub.trim() : null;
   const roles = extractRoles(parsed);
 
-  return { sub, roles };
+  return { sub, roles, expiresAt: typeof exp === 'number' ? exp * 1000 : null };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -98,6 +99,7 @@ export class AuthService {
   private readonly claims = computed<JwtClaims | null>(() => decodeJwtPayload(this.tokenSignal()));
 
   readonly token = this.tokenSignal.asReadonly();
+  readonly expiresAt = computed(() => this.claims()?.expiresAt ?? null);
   readonly isAuthenticated = computed<boolean>(() => this.claims() !== null);
   readonly subject = computed<string | null>(() => this.claims()?.sub ?? null);
   readonly roles = computed<readonly string[]>(() => this.claims()?.roles ?? []);

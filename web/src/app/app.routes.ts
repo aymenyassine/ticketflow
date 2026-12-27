@@ -1,6 +1,7 @@
 import { type Routes } from '@angular/router';
 
 import { authGuard } from './core/auth/auth.guard';
+import { customerAreaGuard } from './core/auth/customer-area.guard';
 import { organizerGuard } from './core/auth/organizer.guard';
 import { EventAdminPageComponent } from './features/admin/event-admin-page.component';
 import { EventEditorComponent } from './features/admin/event-editor.component';
@@ -23,6 +24,20 @@ export const routes: Routes = [
     path: 'events/:id',
     component: EventDetailComponent,
     title: 'TicketFlow — Détail événement',
+  },
+  {
+    path: 'login',
+    loadComponent: () =>
+      import('./features/customer/login.component').then((m) => m.LoginComponent),
+    title: 'TicketFlow — Connexion',
+  },
+  {
+    path: 'customer',
+    canActivate: [customerAreaGuard],
+    canActivateChild: [customerAreaGuard],
+    loadComponent: () =>
+      import('./features/customer/customer-area.component').then((m) => m.CustomerAreaComponent),
+    loadChildren: () => import('./features/customer/customer.routes').then((m) => m.customerRoutes),
   },
   {
     path: 'bookings/:id',

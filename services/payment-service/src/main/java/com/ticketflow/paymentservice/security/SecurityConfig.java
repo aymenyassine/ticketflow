@@ -21,6 +21,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**",
+                                "/actuator/circuitbreakers", "/actuator/circuitbreakers/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhooks/provider").permitAll()
                         .requestMatchers(HttpMethod.POST, "/internal/v1/payments/*/refund").access(
                                 AuthorizationManagers.anyOf(

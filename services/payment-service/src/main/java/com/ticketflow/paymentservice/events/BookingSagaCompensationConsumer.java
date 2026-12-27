@@ -32,9 +32,11 @@ public class BookingSagaCompensationConsumer {
             groupId = "${spring.kafka.consumer.group-id:payment-service}")
     public void onBookingEvent(String message) {
         var event = reader.read(message);
-        if (!"BookingCancelled".equals(event.eventType()) && !"BookingExpired".equals(event.eventType())) return;
-        UUID bookingId = UUID.fromString(event.payload().path("bookingId").asString());
-        paymentService.handleBookingCompensationEvent(event.eventId(), event.eventType(), bookingId, event.correlationId());
+        try (var ignored = DomainEventReader.correlationScope(event)) {
+            if (!"BookingCancelled".equals(event.eventType()) && !"BookingExpired".equals(event.eventType())) return;
+            UUID bookingId = UUID.fromString(event.payload().path("bookingId").asString());
+            paymentService.handleBookingCompensationEvent(event.eventId(), event.eventType(), bookingId, event.correlationId());
+        }
     }
 
 }

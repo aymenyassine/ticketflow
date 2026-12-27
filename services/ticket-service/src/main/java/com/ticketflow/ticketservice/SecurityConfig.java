@@ -20,6 +20,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**",
+                            "/actuator/circuitbreakers", "/actuator/circuitbreakers/**").hasRole("ADMIN")
                     .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/ticket-usage").access(
                             AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasAuthority("SCOPE_ticket:internal"),
                                     (authentication, context) -> new org.springframework.security.authorization.AuthorizationDecision(

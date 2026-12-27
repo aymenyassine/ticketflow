@@ -5,15 +5,19 @@ import com.ticketflow.kafka.consumer.DomainEventReader;
 import com.ticketflow.kafka.exceptions.InvalidEventException;
 import com.ticketflow.notificationservice.exceptions.MissingRecipientException;
 import com.ticketflow.notificationservice.service.NotificationService;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.BackOff;
 import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.lang.Nullable;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -28,11 +32,30 @@ public class DomainEventConsumer {
     private final NotificationService notificationService;
     private final DomainEventReader reader;
     private final JsonMapper json;
+    private final @Nullable MeterRegistry meterRegistry;
 
     public DomainEventConsumer(NotificationService notificationService, DomainEventReader reader, JsonMapper json) {
+        this(notificationService, reader, json, (MeterRegistry) null);
+    }
+
+    @Autowired
+    public DomainEventConsumer(
+            NotificationService notificationService,
+            DomainEventReader reader,
+            JsonMapper json,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(notificationService, reader, json, meterRegistryProvider.getIfAvailable());
+    }
+
+    DomainEventConsumer(
+            NotificationService notificationService,
+            DomainEventReader reader,
+            JsonMapper json,
+            @Nullable MeterRegistry meterRegistry) {
         this.notificationService = notificationService;
         this.reader = reader;
         this.json = json;
+        this.meterRegistry = meterRegistry;
     }
 
     @RetryableTopic(
@@ -50,7 +73,9 @@ public class DomainEventConsumer {
             groupId = "${spring.kafka.consumer.group-id:notification-service}")
     public void onDomainEvent(String message) {
         var event = reader.read(message);
-        notificationService.handleDomainEvent(event);
+        try (var ignored = DomainEventReader.correlationScope(event)) {
+            notificationService.handleDomainEvent(event);
+        }
     }
 
     @DltHandler
@@ -58,6 +83,9 @@ public class DomainEventConsumer {
         UUID eventId = extractEventId(message);
         if (eventId != null) {
             notificationService.markDeadLettered(eventId);
+        }
+        if (meterRegistry != null) {
+            meterRegistry.counter("ticketflow.kafka.dlq", "service", "notification-service", "topic", topic).increment();
         }
         log.error("Notification event routed to DLQ topic={} eventId={}", topic, eventId);
     }

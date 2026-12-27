@@ -13,3 +13,13 @@ spring:
           issuer-uri: ${TICKETFLOW_ISSUER:http://localhost:8180/realms/ticketflow}
           jwk-set-uri: ${TICKETFLOW_ISSUER:http://localhost:8180/realms/ticketflow}/protocol/openid-connect/certs
           audiences: ticketflow-api
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      show-details: never
+

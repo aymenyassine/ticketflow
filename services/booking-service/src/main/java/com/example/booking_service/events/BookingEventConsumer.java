@@ -48,20 +48,22 @@ public class BookingEventConsumer {
     )
     public void onPaymentEvent(String message) {
         var event = reader.read(message);
-        String eventType = event.eventType();
-        if (!"PaymentSucceeded".equals(eventType) && !"PaymentFailed".equals(eventType)) {
-            return;
-        }
-        UUID paymentId = parseUuid(event.payload().path("paymentId").asString(), "paymentId");
-        UUID bookingId = parseUuid(event.payload().path("bookingId").asString(), "bookingId");
-        log.info("Consuming eventId={} correlationId={} eventType={} bookingId={} paymentId={}",
-                event.eventId(), event.correlationId(), eventType, bookingId, paymentId);
-        if ("PaymentSucceeded".equals(eventType)) {
-            bookingService.confirmFromPayment(
-                    event.eventId(), eventType, bookingId, paymentId, event.correlationId());
-        } else {
-            bookingService.cancelFromPaymentFailure(
-                    event.eventId(), eventType, bookingId, paymentId, event.correlationId());
+        try (var ignored = DomainEventReader.correlationScope(event)) {
+            String eventType = event.eventType();
+            if (!"PaymentSucceeded".equals(eventType) && !"PaymentFailed".equals(eventType)) {
+                return;
+            }
+            UUID paymentId = parseUuid(event.payload().path("paymentId").asString(), "paymentId");
+            UUID bookingId = parseUuid(event.payload().path("bookingId").asString(), "bookingId");
+            log.info("Consuming eventId={} correlationId={} eventType={} bookingId={} paymentId={}",
+                    event.eventId(), event.correlationId(), eventType, bookingId, paymentId);
+            if ("PaymentSucceeded".equals(eventType)) {
+                bookingService.confirmFromPayment(
+                        event.eventId(), eventType, bookingId, paymentId, event.correlationId());
+            } else {
+                bookingService.cancelFromPaymentFailure(
+                        event.eventId(), eventType, bookingId, paymentId, event.correlationId());
+            }
         }
     }
 

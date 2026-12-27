@@ -45,18 +45,23 @@ class OutboxPublisherTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void marksSentOnlyAfterKafkaAcknowledgement() {
         var event = event();
         when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc())
                 .thenReturn(List.of(event));
-        when(kafka.send(eq("booking.events.v1"), eq(event.getAggregateId().toString()), anyString()))
+        when(kafka.send(any(org.apache.kafka.clients.producer.ProducerRecord.class)))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
         relay(3).publishPending();
 
-        ArgumentCaptor<String> bodyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(kafka).send(eq("booking.events.v1"), eq(event.getAggregateId().toString()), bodyCaptor.capture());
-        JsonNode envelope = json.readTree(bodyCaptor.getValue());
+        ArgumentCaptor<org.apache.kafka.clients.producer.ProducerRecord<String, String>> recCaptor =
+                ArgumentCaptor.forClass(org.apache.kafka.clients.producer.ProducerRecord.class);
+        verify(kafka).send(recCaptor.capture());
+        var sent = recCaptor.getValue();
+        assertEquals("booking.events.v1", sent.topic());
+        assertEquals(event.getAggregateId().toString(), sent.key());
+        JsonNode envelope = json.readTree(sent.value());
         assertEquals(event.getEventId().toString(), envelope.get("eventId").asString());
         assertEquals("BookingConfirmed", envelope.get("eventType").asString());
         assertEquals(1, envelope.get("version").asInt());
@@ -74,11 +79,12 @@ class OutboxPublisherTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void kafkaOutageLeavesOutboxPendingAndResumesOnRestart() {
         var event = event();
         when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc())
                 .thenReturn(List.of(event));
-        when(kafka.send(eq("booking.events.v1"), anyString(), anyString()))
+        when(kafka.send(any(org.apache.kafka.clients.producer.ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("kafka down")))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
@@ -93,15 +99,16 @@ class OutboxPublisherTest {
         relay(3).publishPending();
         assertNotNull(event.getSentAt());
         assertNull(event.getDeadLetteredAt());
-        verify(kafka, times(2)).send(eq("booking.events.v1"), anyString(), anyString());
+        verify(kafka, times(2)).send(any(org.apache.kafka.clients.producer.ProducerRecord.class));
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void boundedRetryRoutesToDlqOnMaxAttempts() {
         var event = event();
         when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc())
                 .thenReturn(List.of(event));
-        when(kafka.send(eq("booking.events.v1"), anyString(), anyString()))
+        when(kafka.send(any(org.apache.kafka.clients.producer.ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
         when(kafka.send(eq("booking.events.v1.dlq"), eq(event.getAggregateId().toString()), anyString()))
                 .thenReturn(CompletableFuture.completedFuture(null));
@@ -120,11 +127,12 @@ class OutboxPublisherTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void failedMainAndDlqRemainRecoverable() {
         var event = event();
         when(repo.findTop50BySentAtIsNullAndDeadLetteredAtIsNullOrderByOccurredAtUtcAscEventIdAsc())
                 .thenReturn(List.of(event));
-        when(kafka.send(eq("booking.events.v1"), anyString(), anyString()))
+        when(kafka.send(any(org.apache.kafka.clients.producer.ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
         when(kafka.send(eq("booking.events.v1.dlq"), anyString(), anyString()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));

@@ -5,8 +5,11 @@ import com.ticketflow.eventservice.entities.*;
 import com.ticketflow.eventservice.exceptions.ResourceNotFoundException;
 import com.ticketflow.eventservice.repos.*;
 import com.ticketflow.eventservice.exceptions.BusinessRuleException;
+import com.ticketflow.security.audit.AuditService;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.data.domain.Sort;
@@ -20,12 +23,28 @@ public class EventService {
     private final VenueRepo venues;
     private final CategoryRepo categories;
     private final EventJournal journal;
+    private final AuditService audit;
 
     public EventService(EventRepo events, VenueRepo venues, CategoryRepo categories, EventJournal journal) {
+        this(events, venues, categories, journal, new AuditService());
+    }
+
+    @Autowired
+    public EventService(
+            EventRepo events,
+            VenueRepo venues,
+            CategoryRepo categories,
+            EventJournal journal,
+            ObjectProvider<AuditService> auditProvider) {
+        this(events, venues, categories, journal, auditProvider.getIfAvailable(AuditService::new));
+    }
+
+    EventService(EventRepo events, VenueRepo venues, CategoryRepo categories, EventJournal journal, AuditService audit) {
         this.events = events;
         this.venues = venues;
         this.categories = categories;
         this.journal = journal;
+        this.audit = audit;
     }
 
     public AdminEventResponse create(EventRequest request, JwtAuthenticationToken actor) {
@@ -33,6 +52,7 @@ public class EventService {
         edit(event, request);
         events.saveAndFlush(event);
         journal.audit(event.getId(), actor.getName(), "Created");
+        audit.recordSuccess(actor.getName(), "EVENT_CREATE", "event:" + event.getId());
         return AdminEventResponse.from(event);
     }
 
@@ -41,6 +61,7 @@ public class EventService {
         edit(event, request);
         events.flush();
         journal.audit(id, actor.getName(), "Updated");
+        audit.recordSuccess(actor.getName(), "EVENT_UPDATE", "event:" + id);
         return AdminEventResponse.from(event);
     }
 
@@ -64,6 +85,7 @@ public class EventService {
         event.publish();
         events.flush();
         journal.transition(id, actor.getName(), "EventPublished", correlationId);
+        audit.recordSuccess(actor.getName(), "EVENT_PUBLISH", "event:" + id);
         return AdminEventResponse.from(event);
     }
 
@@ -72,6 +94,7 @@ public class EventService {
         event.close();
         events.flush();
         journal.transition(id, actor.getName(), "EventClosed", correlationId);
+        audit.recordSuccess(actor.getName(), "EVENT_CLOSE", "event:" + id);
         return AdminEventResponse.from(event);
     }
 

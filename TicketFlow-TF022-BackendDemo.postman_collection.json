@@ -1041,7 +1041,12 @@
                 "  const types = list.map(n => n.eventType);",
                 "  pm.expect(types).to.include('BookingConfirmed');",
                 "  pm.expect(types).to.include('TicketIssued');",
-                "  list.forEach(n => pm.expect(n.correlationId).to.be.a('string').and.not.empty);",
+                "  list.forEach(n => {",
+                "    pm.expect(n.correlationId).to.be.a('string').and.not.empty;",
+                "    if (n.eventType === 'BookingConfirmed' || n.eventType === 'TicketIssued') {",
+                "      pm.expect(n.status).to.eql('SENT');",
+                "    }",
+                "  });",
                 "});"
               ]
             }

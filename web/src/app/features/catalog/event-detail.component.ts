@@ -10,6 +10,7 @@ import {
   isApiError,
 } from '../../core/api/event-api.service';
 import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../shared/availability';
+import { canRequestBooking } from '../customer/booking-availability';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
 
 @Component({
@@ -72,12 +73,20 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
           <section class="tiers-section" aria-labelledby="tiers-heading">
             <h2 id="tiers-heading" class="tiers-heading">Catégories de billets</h2>
 
+            @if (!canRequestBooking(detail)) {
+              <p role="status">Les réservations sont fermées pour cet événement.</p>
+            }
             @if (detail.tiers.length === 0) {
               <app-loading-state
                 mode="empty"
                 title="Tarif unique"
                 message="Aucune catégorie de billet distincte n'est configurée pour cet événement."
               />
+              @if (canRequestBooking(detail)) {
+                <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]">
+                  Réserver au tarif unique
+                </a>
+              }
             } @else {
               <div class="tiers-grid">
                 @for (tier of detail.tiers; track tier.id) {
@@ -106,6 +115,10 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
                         <dd>{{ formatDate(tier.salesEnd) }}</dd>
                       </div>
                     </dl>
+                    @if (canRequestBooking(detail) && tier.availability !== 'SOLD_OUT') {
+                      <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]"
+                         [queryParams]="{ tier: tier.id }" [attr.aria-label]="'Réserver — ' + tier.name">Réserver</a>
+                    }
                   </article>
                 }
               </div>
@@ -289,6 +302,7 @@ export class EventDetailComponent {
   readonly formatDate = formatEventDate;
   readonly formatPrice = formatPriceEur;
   readonly availabilityDisplay = getAvailabilityDisplay;
+  readonly canRequestBooking = canRequestBooking;
 
   constructor() {
     combineLatest([this.route.paramMap, this.reloadTrigger])

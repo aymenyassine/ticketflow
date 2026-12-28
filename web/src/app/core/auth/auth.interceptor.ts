@@ -1,5 +1,7 @@
 import { type HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { tap } from 'rxjs';
 
 import { AuthService } from './auth.service';
 
@@ -8,6 +10,7 @@ const GATEWAY_PREFIXES: readonly string[] = [
   '/customer-service/',
   '/booking-service/',
   '/payment-service/',
+  '/ticket-service/',
 ];
 
 function isGatewayRequest(url: string): boolean {
@@ -35,5 +38,24 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     },
   });
 
-  return next(authenticatedReq);
+  const router = inject(Router);
+  if (!router.url.startsWith('/customer/')) {
+    return next(authenticatedReq);
+  }
+  const request = authenticatedReq.headers.has('X-Correlation-ID')
+    ? authenticatedReq
+    : authenticatedReq.clone({ setHeaders: { 'X-Correlation-ID': crypto.randomUUID() } });
+  return next(request).pipe(
+    tap({
+      error: (error) => {
+        if (
+          error.status === 401 &&
+          authService.token() === token &&
+          router.url.startsWith('/customer/')
+        ) {
+          authService.clearSession();
+        }
+      },
+    }),
+  );
 };

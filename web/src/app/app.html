@@ -1,4 +1,5 @@
 <div class="app-shell">
+  <a class="skip-link" href="#main-content">{{ uiMessage('navigation.skipToContent') }}</a>
   <header class="app-header">
     <div class="app-header__inner">
       <a routerLink="/catalog" class="brand" aria-label="TicketFlow accueil catalogue">
@@ -8,6 +9,9 @@
 
       <nav class="app-nav" aria-label="Navigation principale">
         <a routerLink="/catalog" class="app-nav__link">Catalogue</a>
+        @if (!auth.isAuthenticated() || auth.hasAnyRole(['CLIENT'])) {
+          <a routerLink="/customer" class="app-nav__link">Mon espace</a>
+        }
         @if (auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])) {
           <a routerLink="/admin/events" class="app-nav__link">Console Organisateur</a>
         }

@@ -14,6 +14,11 @@
     "secure": false,
     "changeOrigin": true
   },
+  "/ticket-service": {
+    "target": "http://localhost:8080",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/payment-service": {
     "target": "http://localhost:8080",
     "secure": false,

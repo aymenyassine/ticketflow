@@ -169,4 +169,23 @@ describe('CatalogPageComponent', () => {
 
     expect(host.textContent).toContain('Festival Électro');
   });
+
+  it('should render localized i18n headings, explicit filter labels, and accessible status roles', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/catalog', CatalogPageComponent);
+
+    const host = harness.routeNativeElement as HTMLElement;
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Chargement du catalogue');
+
+    httpMock
+      .expectOne((r) => r.url === '/event-service/api/v1/events')
+      .flush(createPage({ content: [], totalElements: 0, totalPages: 0 }));
+    harness.detectChanges();
+
+    expect(host.querySelector('h1')?.textContent?.trim()).toBe('Catalogue des événements');
+    expect(host.querySelector('label[for="catalog-filter-q"]')?.textContent?.trim()).toBe(
+      'Recherche',
+    );
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Aucun événement trouvé');
+  });
 });

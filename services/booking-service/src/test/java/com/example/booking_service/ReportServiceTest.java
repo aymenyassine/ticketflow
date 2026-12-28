@@ -180,6 +180,84 @@ class ReportServiceTest {
     }
 
     // =========================================================================
+    // 7. Rapport capacité ADMIN — données event-service et repli gracieux
+    // =========================================================================
+
+    @Test
+    void adminCapacityReportUsesEventServiceCapacities() {
+        UUID eventId = UUID.randomUUID();
+        when(eventAdminClient.listMyEvents("Bearer admin-token"))
+                .thenReturn(List.of(new OrganizerEventView(
+                        eventId, "Festival", "PUBLISHED", 200,
+                        new BigDecimal("120.00"), Instant.now().plusSeconds(3600))));
+
+        Booking confirmed = booking(eventId, BookingStatus.CONFIRMED, new BigDecimal("120.00"));
+        ReflectionTestUtils.setField(confirmed, "quantity", 50);
+        Booking pending = booking(eventId, BookingStatus.PENDING, new BigDecimal("120.00"));
+        ReflectionTestUtils.setField(pending, "quantity", 10);
+        Booking cancelled = booking(eventId, BookingStatus.CANCELLED, new BigDecimal("120.00"));
+        ReflectionTestUtils.setField(cancelled, "quantity", 20);
+        when(reportRepo.findAllInPeriod(any(), any())).thenReturn(List.of(confirmed, pending, cancelled));
+
+        CapacityReportResponse report = service.capacityReportAdmin(FROM, TO, "Bearer admin-token");
+
+        assertThat(report.scope()).isEqualTo("admin:all");
+        assertThat(report.events()).hasSize(1);
+        CapacityReportResponse.EventCapacityLine line = report.events().get(0);
+        assertThat(line.eventId()).isEqualTo(eventId);
+        assertThat(line.eventTitle()).isEqualTo("Festival");
+        assertThat(line.totalSeats()).isEqualTo(200);
+        assertThat(line.reservedSeats()).isEqualTo(60);
+        assertThat(line.availableSeats()).isEqualTo(140);
+        assertThat(line.occupancyRate()).isEqualTo(30.0);
+        assertThat(report.generatedAt()).isNotNull();
+        verify(eventAdminClient).listMyEvents("Bearer admin-token");
+    }
+
+    @Test
+    void adminCapacityReportFallsBackWhenEventServiceFails() {
+        UUID eventId = UUID.randomUUID();
+        when(eventAdminClient.listMyEvents(anyString()))
+                .thenThrow(new RuntimeException("event-service unreachable"));
+
+        Booking confirmed = booking(eventId, BookingStatus.CONFIRMED, new BigDecimal("100.00"));
+        ReflectionTestUtils.setField(confirmed, "quantity", 25);
+        when(reportRepo.findAllInPeriod(any(), any())).thenReturn(List.of(confirmed));
+
+        CapacityReportResponse report = service.capacityReportAdmin(FROM, TO, "Bearer admin-token");
+
+        assertThat(report.scope()).isEqualTo("admin:all");
+        assertThat(report.events()).hasSize(1);
+        CapacityReportResponse.EventCapacityLine line = report.events().get(0);
+        assertThat(line.eventId()).isEqualTo(eventId);
+        assertThat(line.totalSeats()).isEqualTo(25);
+        assertThat(line.reservedSeats()).isEqualTo(25);
+        assertThat(line.availableSeats()).isZero();
+        assertThat(line.occupancyRate()).isEqualTo(100.0);
+    }
+
+    @Test
+    void adminCapacityReportFallsBackWhenEventServiceReturnsEmpty() {
+        UUID eventId = UUID.randomUUID();
+        when(eventAdminClient.listMyEvents(anyString())).thenReturn(List.of());
+
+        Booking confirmed = booking(eventId, BookingStatus.CONFIRMED, new BigDecimal("100.00"));
+        ReflectionTestUtils.setField(confirmed, "quantity", 15);
+        when(reportRepo.findAllInPeriod(any(), any())).thenReturn(List.of(confirmed));
+
+        CapacityReportResponse report = service.capacityReportAdmin(FROM, TO, "Bearer admin-token");
+
+        assertThat(report.scope()).isEqualTo("admin:all");
+        assertThat(report.events()).hasSize(1);
+        CapacityReportResponse.EventCapacityLine line = report.events().get(0);
+        assertThat(line.eventId()).isEqualTo(eventId);
+        assertThat(line.totalSeats()).isEqualTo(15);
+        assertThat(line.reservedSeats()).isEqualTo(15);
+        assertThat(line.availableSeats()).isZero();
+        assertThat(line.occupancyRate()).isEqualTo(100.0);
+    }
+
+    // =========================================================================
     // Helper
     // =========================================================================
 

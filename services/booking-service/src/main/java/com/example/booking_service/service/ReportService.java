@@ -82,18 +82,26 @@ public class ReportService {
     // =========================================================================
 
     /**
-     * Rapport de capacité admin : tous les événements connus via Booking.
+     * Rapport de capacité admin : tous les événements via event-service,
+     * avec repli sur les réservations si event-service est indisponible ou vide.
      */
-    public CapacityReportResponse capacityReportAdmin(LocalDate from, LocalDate to) {
+    public CapacityReportResponse capacityReportAdmin(LocalDate from, LocalDate to, String bearerToken) {
         validate(from, to);
         Instant start = from.atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant end   = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
         List<Booking> bookings = reportRepo.findAllInPeriod(start, end);
-        List<UUID> eventIds = bookings.stream()
-                .map(Booking::getEventId).distinct().collect(Collectors.toList());
+        List<OrganizerEventView> adminEvents = fetchOrganizerEvents(bearerToken);
+        if (adminEvents.isEmpty()) {
+            List<UUID> eventIds = bookings.stream()
+                    .map(Booking::getEventId).distinct().collect(Collectors.toList());
+            return buildCapacityReport(bookings, eventIds, from, to, "admin:all");
+        }
 
-        return buildCapacityReport(bookings, eventIds, from, to, "admin:all");
+        Map<UUID, OrganizerEventView> eventIndex = adminEvents.stream()
+                .collect(Collectors.toMap(OrganizerEventView::id, e -> e, (a, b) -> a));
+
+        return buildCapacityReportWithEventData(bookings, eventIndex, from, to, "admin:all");
     }
 
     /**

@@ -70,10 +70,11 @@ public class ReportController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
+        String bearerToken = "Bearer " + jwt.getTokenValue();
         if (isAdmin(auth)) {
-            return reportService.capacityReportAdmin(from, to);
+            return reportService.capacityReportAdmin(from, to, bearerToken);
         }
-        return reportService.capacityReportOrganizer(from, to, "Bearer " + jwt.getTokenValue());
+        return reportService.capacityReportOrganizer(from, to, bearerToken);
     }
 
     // -------------------------------------------------------------------------

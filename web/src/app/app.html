@@ -14,6 +14,7 @@
         }
         @if (auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])) {
           <a routerLink="/admin/events" class="app-nav__link">Console Organisateur</a>
+          <a routerLink="/admin/reports" class="app-nav__link">{{ uiMessage('nav.reports') }}</a>
         }
         @if (auth.isAuthenticated()) {
           <span class="app-nav__session">Connecté</span>

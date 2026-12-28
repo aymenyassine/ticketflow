@@ -140,4 +140,56 @@ describe('EventEditorComponent', () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Optimistic lock conflict');
     expect(component.eventForm.controls.title.value).toBe('Exposition Art Modifiée');
   });
+
+  it('should expose explicit label/id associations and inline aria-invalid/aria-describedby alerts on invalid fields', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/admin/events/new', EventEditorComponent);
+
+    httpMock.expectOne('/event-service/api/v1/admin/events/venues').flush([]);
+    httpMock.expectOne('/event-service/api/v1/admin/events/categories').flush([]);
+    harness.detectChanges();
+
+    component.addTier();
+    component.eventForm.controls.capacity.setValue(0);
+    component.onSubmit();
+    harness.detectChanges();
+
+    const host = harness.routeNativeElement as HTMLElement;
+
+    const titleInput = host.querySelector('#event-title') as HTMLInputElement | null;
+    const titleLabel = host.querySelector('label[for="event-title"]');
+    expect(titleLabel).not.toBeNull();
+    expect(titleInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(titleInput?.getAttribute('aria-describedby')).toBe('event-title-error');
+    expect(host.querySelector('p#event-title-error[role="alert"]')?.textContent).toContain(
+      'Le titre est obligatoire',
+    );
+
+    const startsAtInput = host.querySelector('#event-starts-at') as HTMLInputElement | null;
+    const startsAtLabel = host.querySelector('label[for="event-starts-at"]');
+    expect(startsAtLabel).not.toBeNull();
+    expect(startsAtInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(startsAtInput?.getAttribute('aria-describedby')).toBe('event-starts-at-error');
+    expect(host.querySelector('p#event-starts-at-error[role="alert"]')?.textContent).toContain(
+      'La date de début est obligatoire.',
+    );
+
+    const capacityInput = host.querySelector('#event-capacity') as HTMLInputElement | null;
+    expect(capacityInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(host.querySelector('p#event-capacity-error[role="alert"]')?.textContent).toContain(
+      'La capacité totale doit être au moins égale à 1.',
+    );
+
+    const tierNameInput = host.querySelector('#tier-name-0') as HTMLInputElement | null;
+    const tierNameLabel = host.querySelector('label[for="tier-name-0"]');
+    expect(tierNameLabel).not.toBeNull();
+    expect(tierNameInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(tierNameInput?.getAttribute('aria-describedby')).toBe('tier-name-0-error');
+    expect(host.querySelector('p#tier-name-0-error[role="alert"]')?.textContent).toContain(
+      'Le nom du tarif est obligatoire.',
+    );
+
+    const statusBanner = host.querySelector('app-status-message [role="alert"]');
+    expect(statusBanner?.textContent).toContain('Validation requise');
+  });
 });

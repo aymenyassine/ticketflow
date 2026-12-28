@@ -23,6 +23,8 @@ import {
 import { type ApiError, isApiError } from '../../core/api/event-api.service';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
 import { FormErrorComponent } from '../../shared/form-error/form-error.component';
+import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
+import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
 interface TierFormControls {
   readonly name: FormControl<string>;
@@ -34,6 +36,25 @@ interface TierFormControls {
 }
 
 type TierFormGroup = FormGroup<TierFormControls>;
+type MainValidatedField = 'title' | 'description' | 'capacity' | 'price' | 'startsAt';
+type TierValidatedField = keyof TierFormControls;
+
+const MAIN_FIELD_ERROR_KEYS: Record<MainValidatedField, string> = {
+  title: UI_MESSAGES.editorErrorTitleInline,
+  description: UI_MESSAGES.editorErrorDescriptionInline,
+  capacity: UI_MESSAGES.editorErrorCapacityMin,
+  price: UI_MESSAGES.editorErrorPriceMin,
+  startsAt: UI_MESSAGES.editorErrorStartsAtRequired,
+};
+
+const TIER_FIELD_ERROR_KEYS: Record<TierValidatedField, string> = {
+  name: UI_MESSAGES.editorErrorTierNameRequired,
+  price: UI_MESSAGES.editorErrorTierPriceMin,
+  capacity: UI_MESSAGES.editorErrorTierCapacityMin,
+  maxPerOrder: UI_MESSAGES.editorErrorTierMaxPerOrderMin,
+  salesStart: UI_MESSAGES.editorErrorTierSalesStartRequired,
+  salesEnd: UI_MESSAGES.editorErrorTierSalesEndRequired,
+};
 
 function toDateTimeLocalValue(isoString: string | null): string {
   if (!isoString) {
@@ -60,7 +81,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     : {
         kind: 'HTTP_ERROR',
         status: null,
-        title: 'Erreur inattendue',
+        title: uiMessage(UI_MESSAGES.catalogErrorUnexpectedTitle),
         detail: fallbackDetail,
       };
 }
@@ -68,16 +89,22 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 @Component({
   selector: 'app-event-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, LoadingStateComponent, FormErrorComponent],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    LoadingStateComponent,
+    FormErrorComponent,
+    StatusMessageComponent,
+  ],
   template: `
     <div class="editor-page">
-      <nav aria-label="Fil d'Ariane">
-        <a routerLink="/admin/events" class="back-link">← Retour à la console organisateur</a>
+      <nav [attr.aria-label]="uiMessage(messages.eventDetailBreadcrumbAria)">
+        <a routerLink="/admin/events" class="back-link">{{ uiMessage(messages.editorBackToOrganizer) }}</a>
       </nav>
 
       <header class="editor-header">
         <h1 class="editor-title">
-          {{ isEditMode() ? "Modifier l'événement" : 'Créer un brouillon' }}
+          {{ isEditMode() ? uiMessage(messages.editorTitleEdit) : uiMessage(messages.editorTitleCreate) }}
         </h1>
         @if (isEditMode()) {
           <span class="version-pill">Version optimiste : v{{ eventForm.controls.version.value }}</span>
@@ -87,8 +114,8 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       @if (loading()) {
         <app-loading-state
           mode="loading"
-          title="Chargement du formulaire"
-          message="Récupération des données de l'événement et des référentiels..."
+          [title]="uiMessage(messages.editorLoadingTitle)"
+          [message]="uiMessage(messages.editorLoadingMessage)"
         />
       } @else if (loadError(); as fatalError) {
         <app-loading-state
@@ -98,136 +125,237 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
         />
       } @else {
         @if (submitError(); as formError) {
-          <div class="error-banner" role="alert">
-            <strong>{{ formError.title }}</strong>
-            <span>{{ formError.detail }}</span>
-          </div>
+          <app-status-message
+            mode="error"
+            [title]="formError.title"
+            [message]="formError.detail"
+          />
         }
 
         @if (validationMessage(); as clientError) {
-          <div class="error-banner" role="alert">
-            <strong>Validation requise</strong>
-            <span>{{ clientError }}</span>
-          </div>
+          <app-status-message
+            mode="error"
+            [title]="uiMessage(messages.editorValidationTitle)"
+            [message]="clientError"
+          />
         }
 
         <form [formGroup]="eventForm" (ngSubmit)="onSubmit()" class="editor-form" novalidate>
           <section class="form-section">
-            <h2 class="section-title">Informations générales</h2>
+            <h2 class="section-title">{{ uiMessage(messages.editorSectionGeneral) }}</h2>
 
             <div class="form-grid">
-              <label class="field field--wide">
-                <span>Titre *</span>
-                <input id="event-title" type="text" formControlName="title" maxlength="255" required [attr.aria-invalid]="isInvalid('title')" aria-describedby="event-title-error" />
-              </label>
-              <app-form-error id="event-title-error" [message]="fieldError('title')" />
+              <div class="field field--wide">
+                <label for="event-title">{{ uiMessage(messages.editorFieldTitle) }}</label>
+                <input
+                  id="event-title"
+                  type="text"
+                  formControlName="title"
+                  maxlength="255"
+                  required
+                  [attr.aria-invalid]="isInvalid('title')"
+                  aria-describedby="event-title-error"
+                />
+                <app-form-error [id]="'event-title-error'" [message]="fieldError('title')" />
+              </div>
 
-              <label class="field field--wide">
-                <span>Description *</span>
-                <textarea id="event-description" formControlName="description" rows="4" maxlength="2000" required [attr.aria-invalid]="isInvalid('description')" aria-describedby="event-description-error"></textarea>
-              </label>
-              <app-form-error id="event-description-error" [message]="fieldError('description')" />
+              <div class="field field--wide">
+                <label for="event-description">{{ uiMessage(messages.editorFieldDescription) }}</label>
+                <textarea
+                  id="event-description"
+                  formControlName="description"
+                  rows="4"
+                  maxlength="2000"
+                  required
+                  [attr.aria-invalid]="isInvalid('description')"
+                  aria-describedby="event-description-error"
+                ></textarea>
+                <app-form-error [id]="'event-description-error'" [message]="fieldError('description')" />
+              </div>
 
-              <label class="field">
-                <span>Lieu référencé (catalogue)</span>
-                <select formControlName="venueId">
+              <div class="field">
+                <label for="event-venue-id">{{ uiMessage(messages.editorFieldVenueId) }}</label>
+                <select id="event-venue-id" formControlName="venueId">
                   <option value="">— Saisie manuelle ci-contre —</option>
                   @for (venue of venues(); track venue.id) {
                     <option [value]="venue.id">{{ venue.name }} ({{ venue.city }})</option>
                   }
                 </select>
-              </label>
+              </div>
 
-              <label class="field">
-                <span>Nom du lieu (si non référencé)</span>
+              <div class="field">
+                <label for="event-venue">{{ uiMessage(messages.editorFieldVenue) }}</label>
                 <input
+                  id="event-venue"
                   type="text"
                   formControlName="venue"
                   maxlength="255"
                   placeholder="ex. Zénith de Paris"
                 />
-              </label>
+              </div>
 
-              <label class="field">
-                <span>Catégorie</span>
-                <select formControlName="categoryId">
+              <div class="field">
+                <label for="event-category-id">{{ uiMessage(messages.editorFieldCategoryId) }}</label>
+                <select id="event-category-id" formControlName="categoryId">
                   <option value="">— Sans catégorie —</option>
                   @for (category of categories(); track category.id) {
                     <option [value]="category.id">{{ category.name }}</option>
                   }
                 </select>
-              </label>
+              </div>
 
-              <label class="field">
-                <span>Capacité totale *</span>
-                <input type="number" min="1" step="1" formControlName="capacity" required />
-              </label>
+              <div class="field">
+                <label for="event-capacity">{{ uiMessage(messages.editorFieldCapacity) }}</label>
+                <input
+                  id="event-capacity"
+                  type="number"
+                  min="1"
+                  step="1"
+                  formControlName="capacity"
+                  required
+                  [attr.aria-invalid]="isInvalid('capacity')"
+                  aria-describedby="event-capacity-error"
+                />
+                <app-form-error [id]="'event-capacity-error'" [message]="fieldError('capacity')" />
+              </div>
 
-              <label class="field">
-                <span>Tarif de base (€)</span>
-                <input type="number" min="0" step="0.01" formControlName="price" />
-              </label>
+              <div class="field">
+                <label for="event-price">{{ uiMessage(messages.editorFieldPrice) }}</label>
+                <input
+                  id="event-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  formControlName="price"
+                  [attr.aria-invalid]="isInvalid('price')"
+                  aria-describedby="event-price-error"
+                />
+                <app-form-error [id]="'event-price-error'" [message]="fieldError('price')" />
+              </div>
 
-              <label class="field">
-                <span>Début (UTC) *</span>
-                <input type="datetime-local" formControlName="startsAt" required />
-              </label>
+              <div class="field">
+                <label for="event-starts-at">{{ uiMessage(messages.editorFieldStartsAt) }}</label>
+                <input
+                  id="event-starts-at"
+                  type="datetime-local"
+                  formControlName="startsAt"
+                  required
+                  [attr.aria-invalid]="isInvalid('startsAt')"
+                  aria-describedby="event-starts-at-error"
+                />
+                <app-form-error [id]="'event-starts-at-error'" [message]="fieldError('startsAt')" />
+              </div>
 
-              <label class="field">
-                <span>Fin (UTC)</span>
-                <input type="datetime-local" formControlName="endsAt" />
-              </label>
+              <div class="field">
+                <label for="event-ends-at">{{ uiMessage(messages.editorFieldEndsAt) }}</label>
+                <input id="event-ends-at" type="datetime-local" formControlName="endsAt" />
+              </div>
             </div>
           </section>
 
           <section class="form-section" aria-labelledby="tiers-editor-heading">
             <div class="section-header">
-              <h2 id="tiers-editor-heading" class="section-title">Catégories de billets</h2>
+              <h2 id="tiers-editor-heading" class="section-title">{{ uiMessage(messages.editorSectionTiers) }}</h2>
               <button type="button" class="btn btn--secondary btn--sm" (click)="addTier()">
-                + Ajouter un tarif
+                {{ uiMessage(messages.editorTiersAdd) }}
               </button>
             </div>
 
             @if (tiersArray.length === 0) {
               <p class="muted-hint">
-                Aucun tarif spécifique : le tarif de base s'appliquera à l'événement.
+                {{ uiMessage(messages.editorTiersEmptyHint) }}
               </p>
             } @else {
               <div formArrayName="tiers" class="tiers-list">
                 @for (tierGroup of tiersArray.controls; track $index; let idx = $index) {
                   <div [formGroupName]="idx" class="tier-row">
                     <div class="tier-row__grid">
-                      <label class="field">
-                        <span>Nom *</span>
-                        <input type="text" formControlName="name" maxlength="100" required />
-                      </label>
-                      <label class="field">
-                        <span>Prix (€) *</span>
-                        <input type="number" min="0" step="0.01" formControlName="price" required />
-                      </label>
-                      <label class="field">
-                        <span>Capacité *</span>
-                        <input type="number" min="1" step="1" formControlName="capacity" required />
-                      </label>
-                      <label class="field">
-                        <span>Max / commande *</span>
-                        <input type="number" min="1" step="1" formControlName="maxPerOrder" required />
-                      </label>
-                      <label class="field">
-                        <span>Début ventes (UTC) *</span>
-                        <input type="datetime-local" formControlName="salesStart" required />
-                      </label>
-                      <label class="field">
-                        <span>Fin ventes (UTC) *</span>
-                        <input type="datetime-local" formControlName="salesEnd" required />
-                      </label>
+                      <div class="field">
+                        <label [attr.for]="'tier-name-' + idx">{{ uiMessage(messages.editorTiersName) }}</label>
+                        <input
+                          [id]="'tier-name-' + idx"
+                          type="text"
+                          formControlName="name"
+                          maxlength="100"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'name')"
+                          [attr.aria-describedby]="'tier-name-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-name-' + idx + '-error'" [message]="tierFieldError(idx, 'name')" />
+                      </div>
+                      <div class="field">
+                        <label [attr.for]="'tier-price-' + idx">{{ uiMessage(messages.editorTiersPrice) }}</label>
+                        <input
+                          [id]="'tier-price-' + idx"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          formControlName="price"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'price')"
+                          [attr.aria-describedby]="'tier-price-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-price-' + idx + '-error'" [message]="tierFieldError(idx, 'price')" />
+                      </div>
+                      <div class="field">
+                        <label [attr.for]="'tier-capacity-' + idx">{{ uiMessage(messages.editorTiersCapacity) }}</label>
+                        <input
+                          [id]="'tier-capacity-' + idx"
+                          type="number"
+                          min="1"
+                          step="1"
+                          formControlName="capacity"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'capacity')"
+                          [attr.aria-describedby]="'tier-capacity-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-capacity-' + idx + '-error'" [message]="tierFieldError(idx, 'capacity')" />
+                      </div>
+                      <div class="field">
+                        <label [attr.for]="'tier-max-per-order-' + idx">{{ uiMessage(messages.editorTiersMaxPerOrder) }}</label>
+                        <input
+                          [id]="'tier-max-per-order-' + idx"
+                          type="number"
+                          min="1"
+                          step="1"
+                          formControlName="maxPerOrder"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'maxPerOrder')"
+                          [attr.aria-describedby]="'tier-max-per-order-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-max-per-order-' + idx + '-error'" [message]="tierFieldError(idx, 'maxPerOrder')" />
+                      </div>
+                      <div class="field">
+                        <label [attr.for]="'tier-sales-start-' + idx">{{ uiMessage(messages.editorTiersSalesStart) }}</label>
+                        <input
+                          [id]="'tier-sales-start-' + idx"
+                          type="datetime-local"
+                          formControlName="salesStart"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'salesStart')"
+                          [attr.aria-describedby]="'tier-sales-start-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-sales-start-' + idx + '-error'" [message]="tierFieldError(idx, 'salesStart')" />
+                      </div>
+                      <div class="field">
+                        <label [attr.for]="'tier-sales-end-' + idx">{{ uiMessage(messages.editorTiersSalesEnd) }}</label>
+                        <input
+                          [id]="'tier-sales-end-' + idx"
+                          type="datetime-local"
+                          formControlName="salesEnd"
+                          required
+                          [attr.aria-invalid]="isTierInvalid(idx, 'salesEnd')"
+                          [attr.aria-describedby]="'tier-sales-end-' + idx + '-error'"
+                        />
+                        <app-form-error [id]="'tier-sales-end-' + idx + '-error'" [message]="tierFieldError(idx, 'salesEnd')" />
+                      </div>
                     </div>
                     <button
                       type="button"
                       class="btn btn--secondary btn--sm"
                       (click)="removeTier(idx)"
                     >
-                      Supprimer
+                      {{ uiMessage(messages.editorTiersRemove) }}
                     </button>
                   </div>
                 }
@@ -237,9 +365,9 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
           <div class="form-actions">
             <button type="submit" class="btn btn--primary" [disabled]="submitting()">
-              {{ submitting() ? 'Enregistrement...' : isEditMode() ? 'Enregistrer les modifications' : 'Créer le brouillon' }}
+              {{ submitting() ? uiMessage(messages.editorActionSubmitting) : isEditMode() ? uiMessage(messages.editorActionSave) : uiMessage(messages.editorActionCreate) }}
             </button>
-            <a routerLink="/admin/events" class="btn btn--secondary">Annuler</a>
+            <a routerLink="/admin/events" class="btn btn--secondary">{{ uiMessage(messages.editorActionCancel) }}</a>
           </div>
         </form>
       }
@@ -251,7 +379,14 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       gap: 1.5rem;
     }
 
+    .editor-page > * {
+      min-width: 0;
+    }
+
     .back-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
       color: var(--brand-primary, #1d4ed8);
       font-weight: 600;
       text-decoration: none;
@@ -285,16 +420,6 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       font-weight: 600;
     }
 
-    .error-banner {
-      display: grid;
-      gap: 0.2rem;
-      padding: 1rem 1.25rem;
-      border-radius: 0.75rem;
-      border: 1px solid #f3b8b8;
-      background: #fff5f5;
-      color: #7f1d1d;
-    }
-
     .editor-form {
       display: grid;
       gap: 1.5rem;
@@ -307,6 +432,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       border-radius: 0.75rem;
       border: 1px solid var(--border-color, #d8dee9);
       background: var(--surface-card, #ffffff);
+      min-width: 0;
     }
 
     .section-header {
@@ -325,7 +451,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
       gap: 1rem;
     }
 
@@ -335,6 +461,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       font-size: 0.875rem;
       font-weight: 500;
       color: var(--text-primary, #0f172a);
+      min-width: 0;
     }
 
     .field--wide {
@@ -373,12 +500,13 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       border: 1px solid #e2e8f0;
       background: #f8fafc;
       justify-items: start;
+      min-width: 0;
     }
 
     .tier-row__grid {
       width: 100%;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
       gap: 0.75rem;
     }
 
@@ -386,6 +514,13 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       display: flex;
       flex-wrap: wrap;
       gap: 0.75rem;
+    }
+
+    @media (max-width: 480px) {
+      .form-section,
+      .tier-row {
+        padding: 0.9rem;
+      }
     }
   `,
 })
@@ -396,6 +531,8 @@ export class EventEditorComponent {
   private readonly adminApi = inject(EventAdminApiService);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly uiMessage = uiMessage;
+  readonly messages = UI_MESSAGES;
   readonly loading = signal<boolean>(true);
   readonly loadError = signal<ApiError | null>(null);
   readonly submitError = signal<ApiError | null>(null);
@@ -403,17 +540,23 @@ export class EventEditorComponent {
   readonly submitting = signal<boolean>(false);
   readonly eventId = signal<string | null>(null);
 
-  isInvalid(name: 'title' | 'description'): boolean {
+  isInvalid(name: MainValidatedField): boolean {
     const control = this.eventForm.controls[name];
     return control.invalid && (control.touched || control.dirty);
   }
 
-  fieldError(name: 'title' | 'description'): string {
-    return this.isInvalid(name)
-      ? name === 'title'
-        ? 'Le titre est obligatoire et limité à 255 caractères.'
-        : 'La description est obligatoire et limitée à 2000 caractères.'
-      : '';
+  fieldError(name: MainValidatedField): string {
+    return this.isInvalid(name) ? uiMessage(MAIN_FIELD_ERROR_KEYS[name]) : '';
+  }
+
+  isTierInvalid(index: number, name: TierValidatedField): boolean {
+    const group = this.tiersArray.at(index);
+    const control = group?.controls[name];
+    return Boolean(control && control.invalid && (control.touched || control.dirty));
+  }
+
+  tierFieldError(index: number, name: TierValidatedField): string {
+    return this.isTierInvalid(index, name) ? uiMessage(TIER_FIELD_ERROR_KEYS[name]) : '';
   }
   readonly venues = signal<readonly VenueView[]>([]);
   readonly categories = signal<readonly CategoryView[]>([]);
@@ -459,7 +602,7 @@ export class EventEditorComponent {
               ? this.adminApi.getAdminEvent(id).pipe(
                   catchError((err: unknown) => {
                     this.loadError.set(
-                      toSafeApiError(err, "Impossible de charger l'événement à modifier."),
+                      toSafeApiError(err, uiMessage(UI_MESSAGES.editorErrorLoadEvent)),
                     );
                     return of<AdminEventResponse | null>(null);
                   }),
@@ -529,7 +672,7 @@ export class EventEditorComponent {
         },
         error: (err: unknown) => {
           this.submitError.set(
-            toSafeApiError(err, "Impossible d'enregistrer l'événement. Vérifiez vos saisies."),
+            toSafeApiError(err, uiMessage(UI_MESSAGES.editorErrorSaveEvent)),
           );
         },
       });
@@ -567,32 +710,32 @@ export class EventEditorComponent {
     const raw = this.eventForm.getRawValue();
 
     if (raw.title.trim().length === 0) {
-      return 'Le titre est obligatoire.';
+      return uiMessage(UI_MESSAGES.editorErrorTitleRequired);
     }
     if (raw.description.trim().length === 0) {
-      return 'La description est obligatoire.';
+      return uiMessage(UI_MESSAGES.editorErrorDescriptionRequired);
     }
     if (raw.venueId.trim().length === 0 && raw.venue.trim().length === 0) {
-      return 'Sélectionnez un lieu référencé ou saisissez un nom de lieu.';
+      return uiMessage(UI_MESSAGES.editorErrorVenueRequired);
     }
     if (raw.startsAt.trim().length === 0 || Number.isNaN(Date.parse(raw.startsAt))) {
-      return 'La date de début est obligatoire.';
+      return uiMessage(UI_MESSAGES.editorErrorStartsAtRequired);
     }
     if (raw.endsAt.trim().length > 0) {
       const startMs = Date.parse(raw.startsAt);
       const endMs = Date.parse(raw.endsAt);
       if (Number.isNaN(endMs) || endMs <= startMs) {
-        return 'La date de fin doit être postérieure à la date de début.';
+        return uiMessage(UI_MESSAGES.editorErrorEndsAtInvalid);
       }
     }
     if (!Number.isFinite(raw.capacity) || raw.capacity < 1) {
-      return 'La capacité totale doit être au moins égale à 1.';
+      return uiMessage(UI_MESSAGES.editorErrorCapacityMin);
     }
     if (raw.tiers.length === 0 && (raw.price === null || !Number.isFinite(raw.price) || raw.price < 0)) {
-      return 'Le tarif de base doit être positif ou nul.';
+      return uiMessage(UI_MESSAGES.editorErrorPriceMin);
     }
     if (this.eventForm.invalid) {
-      return 'Veuillez corriger les champs invalides dans le formulaire.';
+      return uiMessage(UI_MESSAGES.editorErrorFormInvalid);
     }
     return null;
   }

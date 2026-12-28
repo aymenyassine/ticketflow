@@ -11,11 +11,12 @@ import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../s
 import { CustomerStateComponent } from './customer-state.component';
 import { OperationKeyService } from './operation-key.service';
 import { canRequestBooking } from './booking-availability';
+import { FormErrorComponent } from '../../shared/form-error/form-error.component';
 import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
 import { uiMessage } from '../../shared/i18n/messages';
 
 @Component({
-  imports: [FormsModule, RouterLink, CustomerStateComponent, StatusMessageComponent],
+  imports: [FormsModule, RouterLink, CustomerStateComponent, FormErrorComponent, StatusMessageComponent],
   template: `<h2>Réserver</h2>
     <app-customer-state [source]="data" />
     @if (data.error()) {
@@ -62,12 +63,11 @@ import { uiMessage } from '../../shared/i18n/messages';
                 required
                 [(ngModel)]="quantity"
                 [disabled]="busy()"
+                [attr.aria-invalid]="!valid(choice)"
+                [attr.aria-describedby]="'booking-quantity-error'"
             />
-            @if (!open(choice)) {
-              <p role="alert">Ce tarif est complet ou hors période de vente.</p>
-            } @else if (!valid(choice)) {
-              <p role="alert">Saisissez un nombre entier entre 1 et {{ limit(choice) }}.</p>
-            } @else {
+            <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
+            @if (valid(choice)) {
               <p>
                 Estimation pour {{ quantity }} billet(s) ·
                 {{ price((choice?.price ?? event.price) * quantity) }}. Montant définitif à l’étape
@@ -139,6 +139,15 @@ export class BookingComponent {
       this.quantity >= 1 &&
       this.quantity <= this.limit(t)
     );
+  }
+  quantityError(t?: EventTierResponse): string {
+    if (!this.open(t)) {
+      return 'Ce tarif est complet ou hors période de vente.';
+    }
+    if (!this.valid(t)) {
+      return `Saisissez un nombre entier entre 1 et ${this.limit(t)}.`;
+    }
+    return '';
   }
   submit() {
     if (this.busy() || !this.data.hasValue()) return;

@@ -7,20 +7,25 @@ import { type AdminEventResponse, EventAdminApiService } from '../../core/api/ev
 import { type ApiError, isApiError } from '../../core/api/event-api.service';
 import { formatEventDate, formatPriceEur } from '../../shared/availability';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
+import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
 interface StatusDisplay {
-  readonly label: string;
+  readonly labelKey: string;
   readonly badgeClass: string;
 }
 
 const STATUS_DISPLAY_MAP: Record<string, StatusDisplay> = {
-  DRAFT: { label: 'Brouillon', badgeClass: 'badge badge--draft' },
-  PUBLISHED: { label: 'Publié', badgeClass: 'badge badge--available' },
-  CLOSED: { label: 'Clôturé', badgeClass: 'badge badge--sold-out' },
+  DRAFT: { labelKey: UI_MESSAGES.organizerStatusDraft, badgeClass: 'badge badge--draft' },
+  PUBLISHED: { labelKey: UI_MESSAGES.organizerStatusPublished, badgeClass: 'badge badge--available' },
+  CLOSED: { labelKey: UI_MESSAGES.organizerStatusClosed, badgeClass: 'badge badge--sold-out' },
 };
 
-function getStatusDisplay(status: string): StatusDisplay {
-  return STATUS_DISPLAY_MAP[status] ?? { label: status, badgeClass: 'badge' };
+function getStatusDisplay(status: string): { label: string; badgeClass: string } {
+  const entry = STATUS_DISPLAY_MAP[status];
+  return entry
+    ? { label: uiMessage(entry.labelKey), badgeClass: entry.badgeClass }
+    : { label: status, badgeClass: 'badge' };
 }
 
 function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
@@ -29,7 +34,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     : {
         kind: 'HTTP_ERROR',
         status: null,
-        title: 'Erreur inattendue',
+        title: uiMessage(UI_MESSAGES.catalogErrorUnexpectedTitle),
         detail: fallbackDetail,
       };
 }
@@ -37,32 +42,33 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 @Component({
   selector: 'app-event-admin-page',
   standalone: true,
-  imports: [RouterLink, LoadingStateComponent],
+  imports: [RouterLink, LoadingStateComponent, StatusMessageComponent],
   template: `
     <div class="admin-page">
       <header class="admin-header">
         <div>
-          <h1 class="admin-title">Console Organisateur</h1>
+          <h1 class="admin-title">{{ uiMessage(messages.organizerTitle) }}</h1>
           <p class="admin-subtitle">
-            Créez vos brouillons, ajustez les tarifs et publiez vos événements.
+            {{ uiMessage(messages.organizerSubtitle) }}
           </p>
         </div>
-        <a routerLink="/admin/events/new" class="btn btn--primary">Créer un brouillon</a>
+        <a routerLink="/admin/events/new" class="btn btn--primary">{{ uiMessage(messages.organizerCreateDraft) }}</a>
       </header>
 
       @if (actionError(); as bannerError) {
-        <div class="error-banner" role="alert">
-          <div class="error-banner__copy">
-            <strong>{{ bannerError.title }}</strong>
-            <span>{{ bannerError.detail }}</span>
-          </div>
+        <div class="error-banner-wrap">
+          <app-status-message
+            mode="error"
+            [title]="bannerError.title"
+            [message]="bannerError.detail"
+          />
           <button
             type="button"
             class="btn btn--secondary btn--sm"
             (click)="dismissActionError()"
-            aria-label="Fermer le message d'erreur"
+            [attr.aria-label]="uiMessage(messages.organizerDismissErrorAria)"
           >
-            Fermer
+            {{ uiMessage(messages.organizerDismissError) }}
           </button>
         </div>
       }
@@ -70,8 +76,8 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       @if (loading()) {
         <app-loading-state
           mode="loading"
-          title="Chargement de vos événements"
-          message="Récupération des brouillons et événements gérés..."
+          [title]="uiMessage(messages.organizerLoadingTitle)"
+          [message]="uiMessage(messages.organizerLoadingMessage)"
         />
       } @else if (loadError(); as currentError) {
         <app-loading-state
@@ -79,27 +85,27 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
           [title]="currentError.title"
           [message]="currentError.detail"
           [showRetry]="true"
-          retryLabel="Réessayer"
+          [retryLabel]="uiMessage(messages.catalogErrorRetry)"
           (retry)="reload()"
         />
       } @else if (events().length === 0) {
         <app-loading-state
           mode="empty"
-          title="Aucun événement géré"
-          message="Vous n'avez encore aucun événement. Créez votre premier brouillon."
+          [title]="uiMessage(messages.organizerEmptyTitle)"
+          [message]="uiMessage(messages.organizerEmptyMessage)"
         />
       } @else {
         <div class="table-wrapper">
           <table class="events-table">
             <thead>
               <tr>
-                <th scope="col">Titre</th>
-                <th scope="col">Statut</th>
-                <th scope="col">Date</th>
-                <th scope="col">Lieu</th>
-                <th scope="col">Tarif</th>
-                <th scope="col">Version</th>
-                <th scope="col">Actions</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableTitle) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableStatus) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableDate) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableVenue) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTablePrice) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableVersion) }}</th>
+                <th scope="col">{{ uiMessage(messages.organizerTableActions) }}</th>
               </tr>
             </thead>
             <tbody>
@@ -120,7 +126,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
                       [routerLink]="['/admin/events', event.id, 'edit']"
                       class="btn btn--secondary btn--sm"
                     >
-                      Modifier
+                      {{ uiMessage(messages.organizerActionEdit) }}
                     </a>
                     @if (event.status === 'DRAFT') {
                       <button
@@ -129,7 +135,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
                         [disabled]="isBusy"
                         (click)="onPublish(event)"
                       >
-                        Publier
+                        {{ uiMessage(messages.organizerActionPublish) }}
                       </button>
                     }
                     @if (event.status === 'PUBLISHED') {
@@ -139,7 +145,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
                         [disabled]="isBusy"
                         (click)="onClose(event)"
                       >
-                        Clôturer
+                        {{ uiMessage(messages.organizerActionClose) }}
                       </button>
                     }
                   </td>
@@ -155,6 +161,10 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .admin-page {
       display: grid;
       gap: 1.5rem;
+    }
+
+    .admin-page > * {
+      min-width: 0;
     }
 
     .admin-header {
@@ -176,25 +186,18 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       color: var(--text-secondary, #475569);
     }
 
-    .error-banner {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 1rem;
-      padding: 1rem 1.25rem;
-      border-radius: 0.75rem;
-      border: 1px solid #f3b8b8;
-      background: #fff5f5;
-      color: #7f1d1d;
+    .error-banner-wrap {
+      display: grid;
+      gap: 0.75rem;
+      justify-items: start;
     }
 
-    .error-banner__copy {
-      display: grid;
-      gap: 0.2rem;
+    .error-banner-wrap app-status-message {
+      width: 100%;
     }
 
     .table-wrapper {
+      max-width: 100%;
       overflow-x: auto;
       background: var(--surface-card, #ffffff);
       border: 1px solid var(--border-color, #d8dee9);
@@ -249,6 +252,8 @@ export class EventAdminPageComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly reloadTrigger = new Subject<void>();
 
+  readonly uiMessage = uiMessage;
+  readonly messages = UI_MESSAGES;
   readonly loading = signal<boolean>(true);
   readonly loadError = signal<ApiError | null>(null);
   readonly actionError = signal<ApiError | null>(null);
@@ -270,7 +275,7 @@ export class EventAdminPageComponent {
           this.adminApi.listAdminEvents().pipe(
             catchError((err: unknown) => {
               this.loadError.set(
-                toSafeApiError(err, 'Impossible de charger la liste des événements.'),
+                toSafeApiError(err, uiMessage(UI_MESSAGES.organizerErrorLoadList)),
               );
               return of<readonly AdminEventResponse[] | null>(null);
             }),
@@ -297,11 +302,19 @@ export class EventAdminPageComponent {
   }
 
   onPublish(event: AdminEventResponse): void {
-    this.runEventAction(event.id, this.adminApi.publishEvent(event.id), 'Impossible de publier cet événement.');
+    this.runEventAction(
+      event.id,
+      this.adminApi.publishEvent(event.id),
+      uiMessage(UI_MESSAGES.organizerErrorPublish),
+    );
   }
 
   onClose(event: AdminEventResponse): void {
-    this.runEventAction(event.id, this.adminApi.closeEvent(event.id), 'Impossible de clôturer cet événement.');
+    this.runEventAction(
+      event.id,
+      this.adminApi.closeEvent(event.id),
+      uiMessage(UI_MESSAGES.organizerErrorClose),
+    );
   }
 
   private runEventAction(

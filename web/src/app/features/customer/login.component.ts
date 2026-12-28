@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 
@@ -89,12 +89,14 @@ export class LoginComponent {
       )
         throw Error();
       this.returnTo = customerReturn(pending.returnTo);
-      const body = new URLSearchParams({
-        client_id,
-        redirect_uri: this.redirect_uri,
-        grant_type: 'authorization_code',
-        code: this.params.get('code')!,
-        code_verifier: pending.verifier,
+      const body = new HttpParams({
+        fromObject: {
+          client_id,
+          redirect_uri: this.redirect_uri,
+          grant_type: 'authorization_code',
+          code: this.params.get('code')!,
+          code_verifier: pending.verifier,
+        },
       });
       const result = await firstValueFrom(
         this.http.post<{ access_token: string }>(endpoint + 'token', body),

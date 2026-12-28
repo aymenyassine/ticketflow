@@ -107,7 +107,6 @@
 			<groupId>com.networknt</groupId>
 			<artifactId>json-schema-validator</artifactId>
 			<version>1.5.6</version>
-			<scope>test</scope>
 		</dependency>
 		<!-- TF-016 : Testcontainers MySQL pour les tests de concurrence avec vraie DB -->
 		<dependency>

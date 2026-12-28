@@ -30,6 +30,7 @@ docs/
 *.md
 !kafka-common/README.md
 !services/ticket-service/README.md
+!services/mcp-server/README.md
 **/src/test/
 !kafka-common/src/test/
 !kafka-common/src/test/**
@@ -47,6 +48,8 @@ docs/
 !services/customer-service/src/test/**
 !services/ticket-service/src/test/
 !services/ticket-service/src/test/**
+!services/mcp-server/src/test/
+!services/mcp-server/src/test/**
 /tests/
 *.http
 /tester_*.py

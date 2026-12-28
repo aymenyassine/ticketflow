@@ -44,6 +44,12 @@ public class GatewaySecurity {
                             "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
                     .pathMatchers(HttpMethod.GET, "/ticket-service/api/v1/tickets/me").hasRole("CLIENT")
                     .pathMatchers(HttpMethod.POST, "/ticket-service/api/v1/tickets/verify").hasRole("STAFF")
+                    .pathMatchers(HttpMethod.GET, "/mcp-server/api/v1/mcp/tools").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/search_public_events",
+                            "/mcp-server/api/v1/mcp/tools/get_public_event",
+                            "/mcp-server/mcp").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/get_my_bookings",
+                            "/mcp-server/api/v1/mcp/tools/get_booking_status").hasRole("CLIENT")
                     .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

@@ -5,6 +5,7 @@ import { customerAreaGuard } from './core/auth/customer-area.guard';
 import { organizerGuard } from './core/auth/organizer.guard';
 import { EventAdminPageComponent } from './features/admin/event-admin-page.component';
 import { EventEditorComponent } from './features/admin/event-editor.component';
+import { ReportsPageComponent } from './features/admin/reports-page.component';
 import { CatalogPageComponent } from './features/catalog/catalog-page.component';
 import { EventDetailComponent } from './features/catalog/event-detail.component';
 import { BookingStateComponent } from './shared/booking-state/booking-state.component';
@@ -62,6 +63,12 @@ export const routes: Routes = [
     canActivate: [organizerGuard],
     component: EventEditorComponent,
     title: 'TicketFlow — Modifier événement',
+  },
+  {
+    path: 'admin/reports',
+    canActivate: [organizerGuard],
+    component: ReportsPageComponent,
+    title: 'TicketFlow — Rapports',
   },
   {
     path: '**',

@@ -50,13 +50,23 @@ public class McpClient {
 
     public McpClient(
             McpHttpGateway httpGateway,
-            @Value("${ticketflow.assistant.mcp.allowlist:get_events,get_event,get_my_bookings,get_my_payments}")
+            @Value("${ticketflow.assistant.mcp.allowlist:search_public_events,get_public_event,get_my_bookings,get_booking_status}")
             String allowlistCsv,
-            @Value("${ticketflow.assistant.mcp.personal-tools:get_my_bookings,get_my_payments}")
+            @Value("${ticketflow.assistant.mcp.personal-tools:get_my_bookings,get_booking_status}")
             String personalCsv) {
-        this.httpGateway    = httpGateway;
-        this.allowlistedTools = Set.of(allowlistCsv.split(","));
-        this.personalTools    = Set.of(personalCsv.split(","));
+        this.httpGateway      = httpGateway;
+        this.allowlistedTools = parseCsv(allowlistCsv);
+        this.personalTools    = parseCsv(personalCsv);
+    }
+
+    private static Set<String> parseCsv(String csv) {
+        if (csv == null || csv.isBlank()) {
+            return Set.of();
+        }
+        return java.util.Arrays.stream(csv.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /**

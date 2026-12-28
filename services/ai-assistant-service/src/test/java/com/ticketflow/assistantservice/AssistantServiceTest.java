@@ -71,16 +71,16 @@ class AssistantServiceTest {
     @Test
     void whenLlmSuggestsToolMcpIsInvokedAndResponseIsEnriched() {
         when(llmClient.complete(anyList(), anyString()))
-                .thenReturn(LlmClient.LlmResponse.withTool("Voici les événements.", "get_events"));
+                .thenReturn(LlmClient.LlmResponse.withTool("Voici les événements.", "search_public_events"));
         when(mcpClient.invoke(any(), anyString(), any()))
-                .thenReturn(McpTool.ToolResult.ok("get_events", List.of("Concert A", "Festival B")));
+                .thenReturn(McpTool.ToolResult.ok("search_public_events", List.of("Concert A", "Festival B")));
 
         AssistantResponse response = service.chat(
                 new AssistantRequest("Quels événements sont disponibles ?", null),
                 "user-sub-2", "Bearer token-2", UUID.randomUUID());
 
         assertThat(response.toolUsed()).isTrue();
-        assertThat(response.toolName()).isEqualTo("get_events");
+        assertThat(response.toolName()).isEqualTo("search_public_events");
         assertThat(response.reply()).contains("Voici les événements.");
         assertThat(response.reply()).contains("Concert A");
     }

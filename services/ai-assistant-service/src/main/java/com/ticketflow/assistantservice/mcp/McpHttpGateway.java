@@ -1,7 +1,9 @@
 package com.ticketflow.assistantservice.mcp;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -11,48 +13,48 @@ import java.util.Map;
 /**
  * TF-029 — Passerelle HTTP vers le MCP Server (TF-028).
  *
- * <p>Appelle le serveur MCP cible via HTTP en transmettant l'identité
- * déléguée dans le header Authorization quand présente.
+ * <p>Appelle le serveur MCP cible via HTTP POST /api/v1/mcp/tools/{toolName} en transmettant
+ * l'identité déléguée dans le header Authorization quand présente.
  * Les outils publics n'ont pas d'identité déléguée.
  */
 @Component
 public class McpHttpGateway {
 
     private final RestClient restClient;
-    private final String mcpBaseUrl;
 
     public McpHttpGateway(
-            @Value("${ticketflow.assistant.mcp.base-url:http://localhost:8085}") String mcpBaseUrl) {
-        this.mcpBaseUrl = mcpBaseUrl;
+            @Value("${ticketflow.assistant.mcp.base-url:http://localhost:8088}") String mcpBaseUrl,
+            @Value("${ticketflow.assistant.mcp.connect-timeout-ms:2000}") long connectTimeoutMs,
+            @Value("${ticketflow.assistant.mcp.read-timeout-ms:5000}") long readTimeoutMs) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
+        requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.restClient = RestClient.builder()
                 .baseUrl(mcpBaseUrl)
-                .requestInterceptor((request, body, execution) -> {
-                    request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-                    return execution.execute(request, body);
-                })
+                .requestFactory(requestFactory)
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .build();
     }
 
     /**
      * Appelle l'outil {@code toolName} sur le MCP server.
      *
-     * @param toolName          Nom de l'outil (ex: "get_events")
+     * @param toolName          Nom de l'outil (ex: "search_public_events")
      * @param arguments         Arguments validés côté application
      * @param delegatedIdentity Bearer token de l'utilisateur si outil personnel, null sinon
      * @return Réponse brute du MCP server (Map ou List)
      */
     public Object call(String toolName, Map<String, Object> arguments, String delegatedIdentity) {
-        var spec = restClient.post()
-                .uri("/mcp/tools/{tool}", toolName)
-                .body(arguments != null ? arguments : Map.of());
+        RestClient.RequestBodySpec spec = restClient.post()
+                .uri("/api/v1/mcp/tools/{toolName}", toolName)
+                .contentType(MediaType.APPLICATION_JSON);
 
         if (delegatedIdentity != null && !delegatedIdentity.isBlank()) {
-            spec = restClient.post()
-                    .uri("/mcp/tools/{tool}", toolName)
-                    .header("Authorization", delegatedIdentity)
-                    .body(arguments != null ? arguments : Map.of());
+            spec.header(HttpHeaders.AUTHORIZATION, delegatedIdentity);
         }
 
-        return spec.retrieve().body(Object.class);
+        return spec.body(arguments != null ? arguments : Map.of())
+                .retrieve()
+                .body(Object.class);
     }
 }

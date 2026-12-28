@@ -26,6 +26,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/assistant/telegram/webhook").permitAll()
                         .requestMatchers("/api/v1/assistant/**").hasRole("CLIENT")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server

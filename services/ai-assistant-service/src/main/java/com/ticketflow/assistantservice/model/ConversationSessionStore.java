@@ -30,16 +30,18 @@ public class ConversationSessionStore {
      * Si la session existante est expirée elle est purgée et recréée.
      */
     public ConversationSession getOrCreate(String sessionId, String ownerSubject) {
-        ConversationSession existing = sessions.get(sessionId);
-        if (existing != null) {
-            if (existing.isExpired()) {
-                existing.purge();
+        if (sessionId != null && !sessionId.isBlank()) {
+            ConversationSession existing = sessions.get(sessionId);
+            if (existing != null) {
+                if (existing.isExpired()) {
+                    existing.purge();
+                }
+                if (!existing.getOwnerSubject().equals(ownerSubject)) {
+                    // Sécurité : la session appartient à un autre utilisateur
+                    throw new IllegalArgumentException("Session does not belong to the requesting user");
+                }
+                return existing;
             }
-            if (!existing.getOwnerSubject().equals(ownerSubject)) {
-                // Sécurité : la session appartient à un autre utilisateur
-                throw new IllegalArgumentException("Session does not belong to the requesting user");
-            }
-            return existing;
         }
         String id = (sessionId != null && !sessionId.isBlank())
                 ? sessionId
@@ -54,9 +56,21 @@ public class ConversationSessionStore {
      * Ne supprime pas la session — la garde ouverte mais vide.
      */
     public void reset(String sessionId, String ownerSubject) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return;
+        }
         ConversationSession session = sessions.get(sessionId);
         if (session != null && session.getOwnerSubject().equals(ownerSubject)) {
             session.purge();
+        }
+    }
+
+    /**
+     * Supprime une session (ex: transition d'une session Telegram anonyme vers un compte lié).
+     */
+    public void evict(String sessionId) {
+        if (sessionId != null && !sessionId.isBlank()) {
+            sessions.remove(sessionId);
         }
     }
 

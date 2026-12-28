@@ -123,6 +123,10 @@ public class AssistantService {
         log.info("Session reset sessionId={} actor={}", sessionId, ownerSubject);
     }
 
+    public void evictSession(String sessionId) {
+        sessionStore.evict(sessionId);
+    }
+
     // =========================================================================
     // Helpers privés
     // =========================================================================

@@ -32,16 +32,20 @@ public class StubLlmClient implements LlmClient {
                 return LlmResponse.withTool(
                         "Je vais consulter vos réservations.", "get_my_bookings");
             }
+            if (contains(lower, "détail", "detail")) {
+                return LlmResponse.withTool(
+                        "Je vais consulter les détails de l'événement.", "get_public_event");
+            }
             return LlmResponse.withTool(
-                    "Je vais chercher les événements disponibles.", "get_events");
+                    "Je vais chercher les événements disponibles.", "search_public_events");
+        }
+        if (contains(lower, "statut", "status", "état")) {
+            return LlmResponse.withTool(
+                    "Je vais vérifier le statut de votre réservation.", "get_booking_status");
         }
         if (contains(lower, "réservation", "booking", "billet", "ticket")) {
             return LlmResponse.withTool(
                     "Je vais consulter vos réservations.", "get_my_bookings");
-        }
-        if (contains(lower, "paiement", "payment", "facture", "reçu")) {
-            return LlmResponse.withTool(
-                    "Je vais consulter vos paiements.", "get_my_payments");
         }
 
         return LlmResponse.text(

@@ -94,6 +94,15 @@ class GatewayAccessTest {
         assertEquals(403, status(request(PROFILE).header("Authorization", "Bearer " + token("SUPPORT", "ticketflow-api", future))));
         assertEquals(401, status(request(PROFILE).header("Authorization", "Bearer " + token("CLIENT", "other-api", future))));
         assertEquals(401, status(request(PROFILE).header("Authorization", "Bearer " + token("CLIENT", "ticketflow-api", future.minusSeconds(600)))));
+        assertEquals(200, status(request("/ai-assistant-service/api/v1/assistant/telegram/webhook")
+                .POST(HttpRequest.BodyPublishers.noBody())));
+        assertEquals(401, status(request("/ai-assistant-service/api/v1/assistant/chat")
+                .POST(HttpRequest.BodyPublishers.noBody())));
+        assertEquals(200, status(request("/ai-assistant-service/api/v1/assistant/chat")
+                .POST(HttpRequest.BodyPublishers.noBody()).header("Authorization", bearer)));
+        assertEquals(403, status(request("/ai-assistant-service/api/v1/assistant/chat")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .header("Authorization", "Bearer " + token("SUPPORT", "ticketflow-api", future))));
     }
 
     @Test void corsAllowsOnlyConfiguredOrigin() throws Exception {
@@ -116,5 +125,9 @@ class GatewayAccessTest {
         @GetMapping("/mcp-server/api/v1/mcp/tools") String mcpTools() { return "[]"; }
         @org.springframework.web.bind.annotation.PostMapping("/mcp-server/api/v1/mcp/tools/get_my_bookings")
         String mcpBookings() { return "{}"; }
+        @org.springframework.web.bind.annotation.PostMapping("/ai-assistant-service/api/v1/assistant/telegram/webhook")
+        String telegramWebhook() { return "{}"; }
+        @org.springframework.web.bind.annotation.PostMapping("/ai-assistant-service/api/v1/assistant/chat")
+        String assistantChat() { return "{}"; }
     }
 }

@@ -23,7 +23,7 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
 
 server:
-  port: 8086
+  port: ${ASSISTANT_PORT:8089}
 
 management:
   endpoints:
@@ -39,13 +39,26 @@ ticketflow:
   assistant:
     # LLM provider : "stub" (défaut) ou "openai"
     llm:
-      provider: stub
+      provider: ${ASSISTANT_LLM_PROVIDER:stub}
+      openai:
+        base-url: ${ASSISTANT_LLM_BASE_URL:https://api.openai.com/v1}
+        api-key: ${ASSISTANT_LLM_API_KEY:}
+        model: ${ASSISTANT_LLM_MODEL:gpt-4o-mini}
+        connect-timeout-ms: ${ASSISTANT_LLM_CONNECT_TIMEOUT_MS:2000}
+        read-timeout-ms: ${ASSISTANT_LLM_READ_TIMEOUT_MS:10000}
     # MCP server cible (TF-028)
     mcp:
-      base-url: ${TICKETFLOW_MCP_BASE_URL:http://localhost:8085}
-      allowlist: get_events,get_event,get_my_bookings,get_my_payments
-      personal-tools: get_my_bookings,get_my_payments
+      base-url: ${TICKETFLOW_MCP_BASE_URL:http://localhost:8088}
+      allowlist: search_public_events,get_public_event,get_my_bookings,get_booking_status
+      personal-tools: get_my_bookings,get_booking_status
+      connect-timeout-ms: ${TICKETFLOW_MCP_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${TICKETFLOW_MCP_READ_TIMEOUT_MS:5000}
     # Sessions TTL
     session:
       ttl-seconds: 600
+      cleanup-ms: 60000
+    # Telegram webhook & account linking
+    telegram:
+      webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+      link-ttl-seconds: ${TELEGRAM_LINK_TTL_SECONDS:300}
       cleanup-ms: 60000

@@ -19,6 +19,8 @@ import { resolveBookingState } from '../../shared/booking-state/booking-state';
 import { OperationKeyService } from './operation-key.service';
 import { CustomerStateComponent } from './customer-state.component';
 import { bookingLabels } from './history.component';
+import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
+import { uiMessage } from '../../shared/i18n/messages';
 
 interface Snapshot {
   booking: BookingResponse;
@@ -41,7 +43,7 @@ function waiting(s: Snapshot) {
 }
 
 @Component({
-  imports: [FormsModule, RouterLink, CustomerStateComponent],
+  imports: [FormsModule, RouterLink, CustomerStateComponent, StatusMessageComponent],
   template: `<div class="row">
       <h2>Paiement simulé</h2>
       <button
@@ -83,13 +85,11 @@ function waiting(s: Snapshot) {
           @if (s.hold.expiresAt) {
             <p>Places retenues jusqu’au {{ date(s.hold.expiresAt) }}</p>
           }
-          <label
-            >Scénario du fournisseur simulé
-            <select name="outcome" [(ngModel)]="outcome" [disabled]="busy()">
+          <label for="payment-outcome">Scénario du fournisseur simulé</label>
+            <select id="payment-outcome" name="outcome" [(ngModel)]="outcome" [disabled]="busy()">
               <option value="SUCCESS">Acceptation</option>
               <option value="FAIL">Refus</option>
-            </select></label
-          >
+            </select>
           <button class="btn btn--primary" [disabled]="busy()">
             {{ busy() ? 'Traitement…' : 'Simuler le paiement' }}
           </button>
@@ -97,11 +97,12 @@ function waiting(s: Snapshot) {
       }
     }
     @if (error()) {
-      <p role="alert">{{ error() }}</p>
+      <app-status-message mode="error" [title]="uiMessage('payment.error')" [message]="error()" />
     }
     <a routerLink="/customer/history">Retour à mes réservations</a>`,
 })
 export class PaymentComponent {
+  readonly uiMessage = uiMessage;
   id = input.required<string>();
   private bookings = inject(BookingApiService);
   private payments = inject(PaymentApiService);

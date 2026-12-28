@@ -22,6 +22,7 @@ import {
 } from '../../core/api/event-admin-api.service';
 import { type ApiError, isApiError } from '../../core/api/event-api.service';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+import { FormErrorComponent } from '../../shared/form-error/form-error.component';
 
 interface TierFormControls {
   readonly name: FormControl<string>;
@@ -67,7 +68,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 @Component({
   selector: 'app-event-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, LoadingStateComponent],
+  imports: [ReactiveFormsModule, RouterLink, LoadingStateComponent, FormErrorComponent],
   template: `
     <div class="editor-page">
       <nav aria-label="Fil d'Ariane">
@@ -117,13 +118,15 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
             <div class="form-grid">
               <label class="field field--wide">
                 <span>Titre *</span>
-                <input type="text" formControlName="title" maxlength="255" required />
+                <input id="event-title" type="text" formControlName="title" maxlength="255" required [attr.aria-invalid]="isInvalid('title')" aria-describedby="event-title-error" />
               </label>
+              <app-form-error id="event-title-error" [message]="fieldError('title')" />
 
               <label class="field field--wide">
                 <span>Description *</span>
-                <textarea formControlName="description" rows="4" maxlength="2000" required></textarea>
+                <textarea id="event-description" formControlName="description" rows="4" maxlength="2000" required [attr.aria-invalid]="isInvalid('description')" aria-describedby="event-description-error"></textarea>
               </label>
+              <app-form-error id="event-description-error" [message]="fieldError('description')" />
 
               <label class="field">
                 <span>Lieu référencé (catalogue)</span>
@@ -399,6 +402,19 @@ export class EventEditorComponent {
   readonly validationMessage = signal<string | null>(null);
   readonly submitting = signal<boolean>(false);
   readonly eventId = signal<string | null>(null);
+
+  isInvalid(name: 'title' | 'description'): boolean {
+    const control = this.eventForm.controls[name];
+    return control.invalid && (control.touched || control.dirty);
+  }
+
+  fieldError(name: 'title' | 'description'): string {
+    return this.isInvalid(name)
+      ? name === 'title'
+        ? 'Le titre est obligatoire et limité à 255 caractères.'
+        : 'La description est obligatoire et limitée à 2000 caractères.'
+      : '';
+  }
   readonly venues = signal<readonly VenueView[]>([]);
   readonly categories = signal<readonly CategoryView[]>([]);
 

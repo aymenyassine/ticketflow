@@ -6,31 +6,42 @@ import { isApiError } from '../../core/api/event-api.service';
 import { customerError, resourceError } from '../../core/api/customer-request';
 import { CustomerStateComponent } from './customer-state.component';
 import { finalize } from 'rxjs';
+import { FormErrorComponent } from '../../shared/form-error/form-error.component';
+import { uiMessage } from '../../shared/i18n/messages';
 
 @Component({
-  imports: [CustomerStateComponent, ReactiveFormsModule],
-  template: `<h2>Mon profil</h2>
+  imports: [CustomerStateComponent, ReactiveFormsModule, FormErrorComponent],
+  template: `<h2>{{ uiMessage('profile.title') }}</h2>
     @if (missing()) {
       <form [formGroup]="form" (ngSubmit)="create()">
         <h3>Créez votre profil avant de réserver</h3>
         <label
-          >Prénom<input
+          >Prénom<input id="profile-first-name"
             formControlName="firstName"
             autocomplete="given-name"
             required
             maxlength="255"
+          [attr.aria-invalid]="form.controls.firstName.invalid && form.controls.firstName.touched"
+          aria-describedby="profile-first-name-error"
         /></label>
+        <app-form-error id="profile-first-name-error" [message]="form.controls.firstName.touched && form.controls.firstName.invalid ? 'Le prénom est requis.' : ''" />
         <label
-          >Nom<input formControlName="lastName" autocomplete="family-name" required maxlength="255"
+          >Nom<input id="profile-last-name" formControlName="lastName" autocomplete="family-name" required maxlength="255"
+          [attr.aria-invalid]="form.controls.lastName.invalid && form.controls.lastName.touched"
+          aria-describedby="profile-last-name-error"
         /></label>
+        <app-form-error id="profile-last-name-error" [message]="form.controls.lastName.touched && form.controls.lastName.invalid ? 'Le nom est requis.' : ''" />
         <label
-          >Adresse e-mail<input
+          >Adresse e-mail<input id="profile-email"
             type="email"
             formControlName="email"
             autocomplete="email"
             required
             maxlength="255"
+          [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched"
+          aria-describedby="profile-email-error"
         /></label>
+        <app-form-error id="profile-email-error" [message]="form.controls.email.touched && form.controls.email.invalid ? 'Saisissez une adresse e-mail valide.' : ''" />
         <button class="btn btn--primary" [disabled]="form.invalid || busy()">
           Créer mon profil
         </button>
@@ -52,6 +63,7 @@ import { finalize } from 'rxjs';
     }`,
 })
 export class ProfileComponent {
+  readonly uiMessage = uiMessage;
   private api = inject(CustomerApiService);
   private destroy = inject(DestroyRef);
   profile = rxResource({ stream: () => this.api.me() });

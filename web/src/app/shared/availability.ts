@@ -29,12 +29,15 @@ export function formatEventDate(isoString: string | null): string {
   }).format(new Date(timestamp));
 }
 
-export function formatPriceEur(amount: number): string {
+export function formatPriceMad(amount: number): string {
   if (!Number.isFinite(amount)) {
-    return '0,00 €';
+    return '0,00 MAD';
   }
   return new Intl.NumberFormat('fr-FR', {
     style: 'currency',
-    currency: 'EUR',
+    currency: 'MAD',
   }).format(amount);
 }
+
+/** Compatibility alias; TicketFlow monetary amounts are MAD in the API contracts. */
+export const formatPriceEur = formatPriceMad;

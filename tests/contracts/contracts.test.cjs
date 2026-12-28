@@ -55,12 +55,8 @@ test('OpenAPI 3.0.3 : cinq documents, opérations et références', async () => 
         }
       }
     }
-    if (service === 'event') {
-      const proposed = structuredClone(doc);
-      const operation = proposed.paths['/api/v1/events'].get;
-      Object.assign(operation, { parameters: operation['x-cible'].parameters, responses: operation['x-cible'].responses });
-      assert.ok(validate(proposed), ajv.errorsText(validate.errors));
-    }
+    // TF-007: la recherche paginée a été ratifiée dans le chemin réel,
+    // le bloc x-cible de proposition n'existe plus.
   }
 });
 

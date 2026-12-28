@@ -17,6 +17,8 @@ node_modules/
 *.iws
 out/
 docs/
+!web/docs/
+!web/docs/TF-026.md
 # OS
 .DS_Store
 
@@ -28,7 +30,31 @@ docs/
 
 # Documentation and test files kept locally
 *.md
+!web/docs/TF-026.md
+!kafka-common/README.md
+!services/ticket-service/README.md
+!services/mcp-server/README.md
 **/src/test/
+!kafka-common/src/test/
+!kafka-common/src/test/**
+!services/payment-service/src/test/
+!services/payment-service/src/test/**
+!services/booking-service/src/test/
+!services/booking-service/src/test/**
+!services/gateway-server/src/test/
+!services/gateway-server/src/test/**
+!services/notification-service/src/test/
+!services/notification-service/src/test/**
+!security-common/src/test/
+!security-common/src/test/**
+!services/customer-service/src/test/
+!services/customer-service/src/test/**
+!services/ticket-service/src/test/
+!services/ticket-service/src/test/**
+!services/mcp-server/src/test/
+!services/mcp-server/src/test/**
+!services/ai-assistant-service/src/test/
+!services/ai-assistant-service/src/test/**
 /tests/
 *.http
 /tester_*.py

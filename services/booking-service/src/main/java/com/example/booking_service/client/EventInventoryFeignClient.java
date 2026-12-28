@@ -28,4 +28,9 @@ public interface EventInventoryFeignClient {
             @RequestHeader("Authorization") String authorization,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody InventoryCommitRequest request);
+
+    @PostMapping("/internal/v1/events/{eventId}/holds/{holdId}/reverse-commit")
+    void reverseCommit(@PathVariable("eventId") UUID eventId, @PathVariable("holdId") UUID holdId,
+            @RequestHeader("Authorization") String authorization,
+            @RequestBody InventoryCommitRequest request);
 }

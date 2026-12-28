@@ -10,10 +10,12 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "simple_bookings",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"idempotency_key", "customer_id"}))
+        uniqueConstraints = @UniqueConstraint(columnNames = {"idempotency_key", "customer_id"}),
+        indexes = @Index(name = "ix_booking_status_expiry", columnList = "status, expires_at"))
 public class Booking {
 
-    @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
+    // Assigned here: the same id is sent to Event before the booking is saved.
+    @Id private UUID id;
     @Version private Long version;
     @Column(nullable = false) private Long customerId;
     @Column(nullable = false) private UUID eventId;
@@ -26,6 +28,8 @@ public class Booking {
 
     @Column(name = "idempotency_key") private String idempotencyKey;
     private Instant expiresAt;
+    /** Payment being confirmed. Once set, the booking can no longer be cancelled or expired by a customer or the job. */
+    private UUID confirmationPaymentId;
 
     @OneToMany(mappedBy = "booking", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<BookingLine> lines = new ArrayList<>();
@@ -33,6 +37,7 @@ public class Booking {
     protected Booking() {}
 
     public Booking(Long customerId, UUID eventId, String eventTitle, int quantity, BigDecimal unitPrice) {
+        this.id = UUID.randomUUID();
         this.customerId = customerId;
         this.eventId = eventId;
         this.eventTitle = eventTitle;
@@ -85,6 +90,33 @@ public class Booking {
         return expiresAt != null && !expiresAt.isAfter(now);
     }
 
+    /**
+     * Whether seats were taken from the local inventory. Demo fixtures are inserted with a deadline but no
+     * line and never reserved anything; bookings older than lines have neither.
+     */
+    public boolean hasLocalSeats() {
+        return lines.isEmpty() ? expiresAt == null
+                : lines.stream().allMatch(line -> line.getInventoryHoldId() == null);
+    }
+
+    public boolean isConfirming() {
+        return status == BookingStatus.PENDING && confirmationPaymentId != null;
+    }
+
+    /** Status to show: an unpaid booking past its deadline is expired even before the job records it. */
+    public BookingStatus effectiveStatus(Instant now) {
+        return status == BookingStatus.PENDING && !isConfirming() && isExpiredAt(now)
+                ? BookingStatus.EXPIRED : status;
+    }
+
+    public void beginConfirmation(UUID paymentId) {
+        if (status != BookingStatus.PENDING)
+            throw new IllegalStateException("Only a PENDING booking can be confirmed");
+        if (confirmationPaymentId != null && !confirmationPaymentId.equals(paymentId))
+            throw new IllegalStateException("Booking is being confirmed with another payment");
+        confirmationPaymentId = paymentId;
+    }
+
     public void confirm() {
         if (status != BookingStatus.PENDING)
             throw new IllegalStateException("Only a PENDING booking can be confirmed");
@@ -114,5 +146,6 @@ public class Booking {
     public Instant getCreatedAt() { return createdAt; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public Instant getExpiresAt() { return expiresAt; }
+    public UUID getConfirmationPaymentId() { return confirmationPaymentId; }
     public List<BookingLine> getLines() { return lines; }
 }

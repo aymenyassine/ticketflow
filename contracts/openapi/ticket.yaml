@@ -10,7 +10,7 @@ paths:
     post:
       x-statut: "CIBLE - à ratifier"
       summary: "Contrôler et utiliser un billet"
-      description: "Réservé au personnel de contrôle habilité pour l’événement. Code opaque transmis dans le corps. Le premier contrôle accepté enregistre l’usage atomiquement. Un code inconnu produit un 404, un second usage un 409."
+      description: "Réservé au personnel de contrôle habilité pour l’événement (TF-021, rôle STAFF et UUID de l’événement dans ticket_events). Code opaque transmis dans le corps. Le premier contrôle accepté enregistre l’usage atomiquement. Un code inconnu produit un 404, un billet déjà utilisé ou annulé un 409."
       requestBody:
         required: true
         content:
@@ -69,7 +69,7 @@ paths:
     get:
       x-statut: "CIBLE - à ratifier"
       summary: "Vérifier l’usage des billets avant annulation"
-      description: "Réservé aux appels autorisés de Booking vers Ticket. anyUsed vaut vrai dès qu’au moins un billet de la réservation a été utilisé."
+      description: "Réservé au client booking-service avec le scope ticket:internal. anyUsed vaut vrai dès qu’au moins un billet de la réservation a été utilisé."
       parameters:
         - in: "path"
           name: "bookingId"
@@ -91,6 +91,9 @@ paths:
                     format: "uuid"
                   anyUsed:
                     type: "boolean"
+                  usedCount:
+                    type: "integer"
+                    minimum: 0
         "400":
           description: "Paramètres ou corps invalides."
           content:
@@ -153,6 +156,14 @@ components:
         issuedAt:
           type: "string"
           format: "date-time"
+        status:
+          type: "string"
+          enum: ["VALID", "USED", "CANCELLED"]
+        code:
+          type: "string"
+          nullable: true
+          readOnly: true
+          description: "Proposition TF-021 à ratifier. Code opaque réservé au propriétaire du billet VALID, utilisable comme contenu QR. Ne pas journaliser."
     ProblemDetail:
       type: "object"
       required: ["status"]

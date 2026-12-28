@@ -35,6 +35,95 @@ bookings, unreliable payment providers, and asynchronous notifications.
 | `notification-service` | Confirmation emails/SMS | Kafka consumer | Planned |
 | `ai-assistant-service` | Natural-language search, recommendations | Spring AI | Later |
 
+## UML & Conception
+
+L'architecture repose sur une base de données par microservice, des appels synchrones **OpenFeign** protégés par **Resilience4j** (timeouts, circuit breakers) pour les validations immédiates, et **Apache Kafka** (avec Outbox transactionnel et déduplication) pour les événements de domaine.
+
+### Architecture globale & flux inter-services
+
+```mermaid
+flowchart LR
+    Web["Angular Web (4200)"] -->|OIDC PKCE + REST| GW["API Gateway (8080)"]
+    TG["Telegram / AI Assistant"] -->|MCP Streamable HTTP| MCP["MCP Tool Server"]
+    KC["Keycloak (8180)"] -.->|JWT / OIDC| GW
+
+    GW --> CS["customer-service"]
+    GW --> ES["event-service"]
+    GW --> BS["booking-service"]
+    GW --> PS["payment-service"]
+    GW --> TS["ticket-service"]
+
+    BS -->|OpenFeign: eligibility| CS
+    BS -->|OpenFeign: catalogue & hold/commit/release| ES
+    BS -->|OpenFeign: ticket-usage| TS
+    PS -->|OpenFeign: payable booking| BS
+    TS -->|OpenFeign: confirmed booking| BS
+    NS["notification-service"] -->|OpenFeign: recipient prefs| CS
+    MCP -->|OpenFeign| ES
+    MCP -->|OpenFeign| BS
+
+    ES -->|EventPublished / EventClosed| K[(Kafka)]
+    PS -->|PaymentSucceeded / PaymentFailed| K
+    BS -->|BookingConfirmed / Cancelled / Expired| K
+    TS -->|TicketIssued| K
+    K --> BS
+    K --> TS
+    K --> NS
+
+    EUREKA["Discovery Server (8761)"] -.->|Registry| GW
+    CFG["Config Server (8888)"] -.->|CONFIG_GIT_URI| BS
+```
+
+### Séquence métier : Réservation, Paiement, Billet et Notification
+
+```mermaid
+sequenceDiagram
+    actor C as Client (JWT)
+    participant GW as API Gateway
+    participant B as booking-service
+    participant Cust as customer-service
+    participant Ev as event-service
+    participant Pay as payment-service
+    participant K as Kafka
+    participant T as ticket-service
+    participant N as notification-service
+
+    C->>GW: POST /booking-service/api/v1/bookings (Idempotency-Key)
+    GW->>B: Forward JWT
+    B->>Cust: GET /internal/v1/customers/me/eligibility (OpenFeign)
+    Cust-->>B: CustomerEligibilityView
+    B->>Ev: POST /internal/v1/inventory/holds (OpenFeign atomique)
+    Ev-->>B: InventoryHoldView (prix figé)
+    B-->>C: 201 Created (PENDING_PAYMENT)
+
+    C->>GW: POST /payment-service/api/v1/payments
+    GW->>Pay: Forward JWT
+    Pay->>B: GET /internal/v1/bookings/{id}/payable
+    Pay->>K: PaymentSucceeded (Outbox)
+    K-->>B: Consume PaymentSucceeded
+    B->>Ev: POST /internal/v1/inventory/holds/{id}/commit
+    B->>K: BookingConfirmed (Outbox)
+    K-->>T: Consume BookingConfirmed
+    T->>B: GET /internal/v1/bookings/{id}/confirmed
+    T->>K: TicketIssued
+    K-->>N: Consume BookingConfirmed / TicketIssued
+    N->>Cust: GET /internal/v1/customers/{id}/recipient
+```
+
+## Répartition des tâches par membre
+
+Suivi de l'équipe (29 tickets, 137 SP — état synchronisé au 21 décembre 2026) :
+
+| Membre | Tickets (Responsable) | Appui sur | Statut au 21 déc. 2026 |
+|---|---|---|---|
+| **Ayman Yassine** | `TF-002` *(repris)*, `TF-010`, `TF-015`, `TF-019`, `TF-027`, `TF-028` | `TF-012`, `TF-017` + validation finale | `TF-002`, `TF-010`, `TF-015` ✅ · `TF-019`, `TF-027`, `TF-028` à faire |
+| **Adam** | `TF-006`, `TF-009`, `TF-018` *(et `TF-002` initial)* | `TF-003`, `TF-008`, `TF-014`, `TF-015`, `TF-025`, `TF-027`, `TF-032` | `TF-006`, `TF-009` ✅ · `TF-018` ⏳ partiel |
+| **Islam** | `TF-003`, `TF-007`, `TF-011`, `TF-013`, `TF-030` | `TF-006`, `TF-009`, `TF-018`, `TF-021`, `TF-023`, `TF-026`, `TF-029` | `TF-003`, `TF-007`, `TF-011` ✅ · `TF-013` ⏳ partiel · `TF-030` à faire |
+| **Basma** | `TF-008`, `TF-012`, `TF-014`, `TF-020`, `TF-021` | `TF-011`, `TF-013`, `TF-016`, `TF-024` | `TF-008`, `TF-012` ✅ · `TF-014`, `TF-020`, `TF-021` à faire |
+| **Ismail** | `TF-016`, `TF-017`, `TF-029`, `TF-031` | `TF-002`, `TF-019`, `TF-020`, `TF-028`, `TF-030` | `TF-017` ✅ · `TF-016`, `TF-029`, `TF-031` à faire |
+| **Fadwa** | `TF-023`, `TF-024`, `TF-025`, `TF-026`, `TF-032` | `TF-007`, `TF-031` | `TF-023` à `TF-026`, `TF-032` à faire *(branches `TF-023`/`TF-025` créées)* |
+| **Toute l'équipe** | `TF-022` *(Démo backend complète — 5 SP)* | — | À faire après `TF-017` à `TF-021` |
+
 ## Roadmap
 
 Each step has a Git tag and a lesson in `docs/lessons/`.
@@ -235,3 +324,7 @@ To be defined (MIT recommended for an educational project).
 ## Author
 
 **AHAIDOUS Khadija**   | [GitHub](https://github.com/kahaidous>) · [LinkedIn](https://www.linkedin.com/in/khadijaahaidous)
+
+## Kafka TF-018
+
+Le module [`kafka-common`](kafka-common/README.md) fournit l'enveloppe DomainEvent, la validation des schémas, les topics, le publisher et le reader utilisés par Event et Payment. Les relais Outbox conservent les événements jusqu'à acquittement Kafka. Voir son README pour les propriétés, les tests et le rejeu DLQ.

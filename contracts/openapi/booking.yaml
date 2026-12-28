@@ -42,6 +42,78 @@ paths:
         "401": {description: Authentification requise}
         "403": {description: Accès interdit}
         "404": {description: Profil introuvable ou inaccessible}
+        "500":
+          description: "Erreur interne, sans détail technique"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /internal/v1/bookings/{id}/confirm:
+    post:
+      operationId: "confirmBooking"
+      summary: "Confirmer une réservation après son paiement"
+      description: "Réservé au rôle ADMIN ou au scope booking:internal. Booking mémorise le paiement, puis demande à Event de confirmer les places. Pour une réservation dont les places sont retenues par Event, répéter l’appel avec le même paymentId termine la confirmation ou renvoie le même résultat. Après un 503, la confirmation peut être en cours : répéter avec le même paymentId."
+      parameters:
+        - in: "path"
+          name: "id"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - in: "query"
+          name: "paymentId"
+          required: false
+          description: "Obligatoire lorsque les places sont retenues par Event ; son absence produit alors un 409."
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "Réservation confirmée"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingSummaryResponse"
+        "400":
+          description: "Identifiant invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Appelant non habilité"
+        "404":
+          description: "Réservation inconnue, ou hold inconnu d’Event"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: "Réservation expirée ou annulée, autre paiement déjà en cours, paymentId manquant ou refus d’Event"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /internal/v1/bookings/{bookingId}/payment-context:
     get:
       x-statut: "CIBLE - à ratifier"
@@ -161,6 +233,15 @@ paths:
   /api/v1/bookings:
     post:
       summary: "Créer ma réservation"
+      description: "La même clé d’idempotence pour le même client renvoie la réservation existante. Lors de deux envois simultanés avec la même clé, l’un peut recevoir un 409 : le renvoyer avec la même clé restitue la réservation créée. Après un 503, aucune réussite n’est annoncée : renvoyer la demande avec la même clé."
+      parameters:
+        - in: "header"
+          name: "Idempotency-Key"
+          required: false
+          description: "Utilisée lorsque le corps ne contient pas idempotencyKey."
+          schema:
+            type: "string"
+            maxLength: 255
       requestBody:
         required: true
         content:
@@ -191,13 +272,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "409":
-          description: "Conflit métier"
+          description: "Conflit métier, ou double envoi simultané. Dans ce second cas, réessayer avec la même clé."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
           content:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "503":
-          description: "Service dépendant indisponible"
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
           content:
             "application/problem+json":
               schema:
@@ -236,8 +323,14 @@ paths:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
         "503":
-          description: "Service dépendant indisponible"
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
           content:
             "application/problem+json":
               schema:
@@ -278,8 +371,69 @@ paths:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
         "503":
-          description: "Service dépendant indisponible"
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v1/bookings/{id}/hold:
+    parameters:
+      - name: "id"
+        in: "path"
+        required: true
+        description: "Identifiant de la réservation"
+        schema:
+          type: "string"
+          format: "uuid"
+    get:
+      operationId: "getBookingHold"
+      summary: "Suivre l’état de ma réservation et de ses places (TF-014)"
+      description: "Réservé au propriétaire. Une réservation PENDING échue apparaît EXPIRED même avant le passage du job. Une libération non acquittée par Event reste RELEASE_PENDING. La réponse ne contient ni identifiant de hold ni détail technique."
+      responses:
+        "200":
+          description: "État effectif de la réservation"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingHoldResponse"
+              example:
+                bookingId: "11111111-1111-4111-8111-111111111111"
+                status: "PENDING"
+                holdState: "HELD"
+                expiresAt: "2026-12-25T10:15:00Z"
+                payable: true
+                serverTime: "2026-12-25T10:02:00Z"
+        "400":
+          description: "Identifiant invalide"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: "Authentification requise"
+        "403":
+          description: "Accès interdit"
+        "404":
+          description: "Réservation absente ou appartenant à un autre client"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
           content:
             "application/problem+json":
               schema:
@@ -295,9 +449,10 @@ paths:
           format: "uuid"
     post:
       summary: "Annuler ma réservation"
+      description: "Opération idempotente : répéter l’annulation renvoie 200 avec le même état, sans seconde libération. Si Event est indisponible, l’annulation est enregistrée et la libération des places est reprise plus tard. Lire /hold pour suivre RELEASE_PENDING."
       responses:
         "200":
-          description: "Réservation annulée"
+          description: "Réservation annulée, ou déjà annulée"
           content:
             "application/json":
               schema:
@@ -319,13 +474,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "409":
-          description: "Conflit métier"
+          description: "Réservation confirmée, expirée ou en cours de confirmation"
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "500":
+          description: "Erreur interne, sans détail technique"
           content:
             "application/problem+json":
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "503":
-          description: "Service dépendant indisponible"
+          description: "Service dépendant, jeton de service ou base de données indisponible. Aucun détail interne n’est renvoyé."
           content:
             "application/problem+json":
               schema:
@@ -339,13 +500,14 @@ components:
   schemas:
     BookingRequest:
       type: "object"
-      required: ["customerId","eventId","quantity"]
+      description: "Fournir lines, ou bien quantity avec un tierId facultatif. Si lines est présent, quantity et tierId sont ignorés. Le total doit être compris entre 1 et 10 places."
+      required: ["eventId"]
       properties:
         customerId:
           type: "integer"
           format: "int64"
           minimum: 1
-          description: "Champ exigé par le DTO actuel. Le serveur compare cette valeur à l’identité issue du JWT. Une différence produit un 404."
+          description: "Champ facultatif. S’il est fourni, le serveur compare cette valeur à l’identité issue du JWT. Une différence produit un 404."
         eventId:
           type: "string"
           format: "uuid"
@@ -353,6 +515,62 @@ components:
           type: "integer"
           minimum: 1
           maximum: 10
+        tierId:
+          type: "string"
+          format: "uuid"
+          description: "Catégorie tarifaire. Avec ce champ, les places sont retenues par Event."
+        idempotencyKey:
+          type: "string"
+          maxLength: 255
+        lines:
+          type: "array"
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/BookingLineRequest"
+    BookingLineRequest:
+      type: "object"
+      required: ["tierId","quantity"]
+      properties:
+        tierId:
+          type: "string"
+          format: "uuid"
+        quantity:
+          type: "integer"
+          minimum: 1
+          maximum: 10
+    BookingSummaryResponse:
+      type: "object"
+      required: ["id","customerId","eventId","eventTitle","quantity","totalPrice","status","createdAt"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        customerId:
+          type: "integer"
+          format: "int64"
+        eventId:
+          type: "string"
+          format: "uuid"
+        eventTitle:
+          type: "string"
+        quantity:
+          type: "integer"
+        totalPrice:
+          type: "number"
+        status:
+          type: "string"
+          enum: ["PENDING","CONFIRMED","CANCELLED","EXPIRED"]
+        createdAt:
+          type: "string"
+          format: "date-time"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        idempotencyKey:
+          type: "string"
+          nullable: true
     BookingResponse:
       type: "object"
       required: ["id","customerId","eventId","eventTitle","quantity","unitPrice","totalPrice","status","createdAt"]
@@ -376,10 +594,75 @@ components:
           type: "number"
         status:
           type: "string"
-          enum: ["PENDING","CANCELLED"]
+          description: "Statut effectif : une réservation en attente dont l’échéance est passée apparaît EXPIRED."
+          enum: ["PENDING","CONFIRMED","CANCELLED","EXPIRED"]
         createdAt:
           type: "string"
           format: "date-time"
+        idempotencyKey:
+          type: "string"
+          nullable: true
+        expiresAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        lines:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BookingLineResponse"
+    BookingLineResponse:
+      type: "object"
+      required: ["eventId","tierId","quantity","unitPrice","eventTitle","tierLabel"]
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        eventId:
+          type: "string"
+          format: "uuid"
+        tierId:
+          type: "string"
+          format: "uuid"
+        inventoryHoldId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        quantity:
+          type: "integer"
+          minimum: 1
+        unitPrice:
+          type: "number"
+        eventTitle:
+          type: "string"
+        tierLabel:
+          type: "string"
+    BookingHoldResponse:
+      type: "object"
+      required: ["bookingId","status","holdState","expiresAt","payable","serverTime"]
+      properties:
+        bookingId:
+          type: "string"
+          format: "uuid"
+        status:
+          type: "string"
+          enum: ["PENDING","CONFIRMED","CANCELLED","EXPIRED"]
+        holdState:
+          type: "string"
+          nullable: true
+          description: "Progression des places retenues. null lorsque la réservation utilise l’inventaire local. COMMITTING ne vaut pas confirmation."
+          enum: ["HELD","COMMITTING","COMMITTED","RELEASE_PENDING","RELEASED","EXPIRED",null]
+        expiresAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        payable:
+          type: "boolean"
+          description: "Vrai seulement pour une réservation PENDING, non échue et sans confirmation en cours."
+        serverTime:
+          type: "string"
+          format: "date-time"
+          description: "Heure du serveur, pour calculer le délai restant sans dépendre de l’horloge du navigateur."
     ProblemDetail:
       type: "object"
       required: ["status"]

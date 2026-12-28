@@ -18,7 +18,8 @@ for (const { service, method, route, status } of operations) {
     const contract = YAML.parse(readFileSync(path.join(root, 'contracts/openapi', service + '.yaml'), 'utf8'));
     const response = JSON.parse(readFileSync(path.join(root, 'services', service + '-service',
       'target', service + '-contract-response.json'), 'utf8'));
-    if (service === 'event') assert.ok(Array.isArray(response) && response.length > 0, 'Catalogue vide');
+    if (service === 'event') assert.ok(Array.isArray(response.content) && response.content.length > 0,
+        'Page de catalogue vide');
 
     const schema = contract.paths[route][method].responses[status].content['application/json'].schema;
     const ajv = new Ajv({ allErrors: true, strictRequired: true });

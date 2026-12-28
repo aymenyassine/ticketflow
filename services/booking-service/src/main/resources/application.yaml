@@ -2,11 +2,41 @@
 spring:
   application:
     name: booking-service
+  jpa:
+    open-in-view: false
+  flyway:
+    baseline-on-migrate: true
   config:
     import: optional:configserver:http://localhost:8888
   cloud:
     config:
       label: main
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 3000
+      circuitbreaker:
+        enabled: true
+        alphanumeric-ids:
+          enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 7000
+    consumer:
+      group-id: booking-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 eureka:
   client:
@@ -18,3 +48,83 @@ ticketflow:
     token-uri: ${TICKETFLOW_BOOKING_TOKEN_URI:http://localhost:8180/realms/ticketflow/protocol/openid-connect/token}
     client-id: ${TICKETFLOW_BOOKING_CLIENT_ID:booking-service}
     client-secret: ${TICKETFLOW_BOOKING_CLIENT_SECRET:}
+    inventory-job:
+      enabled: true
+      delay: PT30S
+      # Kept that long: references of attempts that never became a booking.
+      retention: P7D
+    outbox:
+      enabled: true
+      topic: booking.events.v1
+      dlq-topic: booking.events.v1.dlq
+      max-attempts: 5
+      delay: PT1S
+    payment-consumer:
+      enabled: true
+      payment-topic: payment.events.v1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: never
+  health:
+    circuitbreakers:
+      enabled: true
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        registerHealthIndicator: true
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        ignoreExceptions:
+          - feign.FeignException$NotFound
+          - feign.FeignException$BadRequest
+          - feign.FeignException$Unauthorized
+          - feign.FeignException$Forbidden
+          - feign.FeignException$Conflict
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
+        baseConfig: default
+      EventInventoryFeignClientreverseCommitUUIDUUIDStringInventoryCommitRequest:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 4s
+        cancelRunningFuture: true
+    instances:
+      EventCatalogueFeignClientgetPublishedUUID:
+        baseConfig: default
+      EventInventoryFeignClientholdUUIDStringStringInventoryHoldRequest:
+        baseConfig: default
+      EventInventoryFeignClientreleaseUUIDUUIDString:
+        baseConfig: default
+      EventInventoryFeignClientcommitUUIDUUIDStringStringInventoryCommitRequest:
+        baseConfig: default
+      EventInventoryFeignClientreverseCommitUUIDUUIDStringInventoryCommitRequest:
+        baseConfig: default
+      CustomerFeignClientmeString:
+        baseConfig: default
+      CustomerFeignClienteligibilityString:
+        baseConfig: default

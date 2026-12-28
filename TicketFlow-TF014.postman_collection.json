@@ -1,0 +1,257 @@
+{
+  "info": {
+    "name": "TicketFlow - TF-014 Hold, compensation et expiration",
+    "description": "Créer une réservation, lire son état, l'annuler deux fois puis vérifier la libération. Renseigner localement clientToken, customerId, eventId et tierId. Ne pas enregistrer de jeton dans ce fichier.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "clientToken",
+      "value": ""
+    },
+    {
+      "key": "customerId",
+      "value": ""
+    },
+    {
+      "key": "eventId",
+      "value": ""
+    },
+    {
+      "key": "tierId",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Créer la réservation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": {{customerId}},\n  \"eventId\": \"{{eventId}}\",\n  \"tierId\": \"{{tierId}}\",\n  \"quantity\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('idempotencyKey', 'tf014-' + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Création : 201', () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test('Réservation en attente', () => pm.expect(json.status).to.eql('PENDING'));",
+              "pm.collectionVariables.set('bookingId', json.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Répéter avec la même clé",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": {{customerId}},\n  \"eventId\": \"{{eventId}}\",\n  \"tierId\": \"{{tierId}}\",\n  \"quantity\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Répétition : 201', () => pm.response.to.have.status(201));",
+              "pm.test('Même réservation', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('bookingId')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Lire l'état du hold",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}/hold"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('État : 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('Places retenues et payables', () => { pm.expect(json.status).to.eql('PENDING'); pm.expect(json.holdState).to.eql('HELD'); pm.expect(json.payable).to.eql(true); });",
+              "pm.test('Aucun détail interne', () => pm.expect(json).to.have.all.keys('bookingId', 'status', 'holdState', 'expiresAt', 'payable', 'serverTime'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Annuler",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}/cancel"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Annulation : 200', () => pm.response.to.have.status(200));",
+              "pm.test('Réservation annulée', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Annuler de nouveau",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}/cancel"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Annulation répétée : 200', () => pm.response.to.have.status(200));",
+              "pm.test('Réservation annulée', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Relire l'état",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{clientToken}}"
+          }
+        ],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}/hold"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('État : 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test('Annulée et non payable', () => { pm.expect(json.status).to.eql('CANCELLED'); pm.expect(json.payable).to.eql(false); });",
+              "pm.test('Places libérées ou reprise en attente', () => pm.expect(json.holdState).to.be.oneOf(['RELEASED', 'RELEASE_PENDING']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Refuser sans jeton",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/booking-service/api/v1/bookings/{{bookingId}}/hold"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sans jeton : 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

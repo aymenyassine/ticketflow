@@ -31,6 +31,8 @@ public class GatewaySecurity {
                 .authorizeExchange(routes -> routes
                     .pathMatchers(HttpMethod.GET, "/actuator/health", "/event-service/api/v1/events",
                             "/event-service/api/v1/events/*").permitAll()
+                    .pathMatchers("/actuator/metrics", "/actuator/metrics/**",
+                            "/api/v1/admin/health-dashboard", "/api/v1/admin/audit").hasRole("ADMIN")
                     .pathMatchers(HttpMethod.POST, "/payment-service/api/v1/payments/webhooks/provider").permitAll()
                     .pathMatchers("/customer-service/api/v1/customers/me",
                             "/customer-service/api/v1/customers/me/preferences").hasRole("CLIENT")
@@ -38,8 +40,21 @@ public class GatewaySecurity {
                     .pathMatchers("/event-service/api/v1/admin/events", "/event-service/api/v1/admin/events/**")
                         .hasAnyRole("ORGANISATEUR", "ADMIN")
                     .pathMatchers("/booking-service/api/v1/bookings", "/booking-service/api/v1/bookings/**").hasRole("CLIENT")
+                    // TF-031 — rapports organisateur et administrateur
+                    .pathMatchers("/booking-service/api/v1/reports", "/booking-service/api/v1/reports/**")
+                        .hasAnyRole("ORGANISATEUR", "ADMIN")
                     .pathMatchers("/payment-service/api/v1/payments/attempts",
                             "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.GET, "/ticket-service/api/v1/tickets/me").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.POST, "/ticket-service/api/v1/tickets/verify").hasRole("STAFF")
+                    .pathMatchers(HttpMethod.GET, "/mcp-server/api/v1/mcp/tools").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/search_public_events",
+                            "/mcp-server/api/v1/mcp/tools/get_public_event",
+                            "/mcp-server/mcp").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/get_my_bookings",
+                            "/mcp-server/api/v1/mcp/tools/get_booking_status").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.POST, "/ai-assistant-service/api/v1/assistant/telegram/webhook").permitAll()
+                    .pathMatchers("/ai-assistant-service/api/v1/assistant/**").hasRole("CLIENT")
                     .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

@@ -464,68 +464,103 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
   /api/v1/events:
     get:
-      summary: "Lister les événements publiés"
+      summary: "Rechercher les événements publiés (TF-007)"
+      description: >
+        Recherche publique paginée. Seuls les événements PUBLISHED sont retournés.
+        Paramètres en liste blanche : tout paramètre inconnu, tri non autorisé,
+        dates inversées, prix incohérents ou size > 50 renvoient 400.
+        Tri autorisé : startAt, price, title (asc/desc), stabilisé par l'identifiant.
       parameters:
-        - name: "venue"
+        - name: "q"
           in: "query"
           required: false
-          description: "Nom complet, sans distinction de casse. Les espaces aux extrémités sont ignorés. Une valeur vide inclut tous les lieux."
+          description: "Texte recherché dans le titre et la description, sans distinction de casse (max 200 caractères)."
           schema:
             type: "string"
-      x-cible:
-        statut: "CIBLE - à ratifier"
-        description: "Remplacement proposé du tableau par une page. Changement incompatible à versionner ou à coordonner avant activation."
-        parameters:
-          - name: "q"
-            in: "query"
-            schema:
-              type: "string"
-          - name: "city"
-            in: "query"
-            schema:
-              type: "string"
-          - name: "page"
-            in: "query"
-            schema:
-              type: "integer"
-              minimum: 0
-              default: 0
-          - name: "size"
-            in: "query"
-            schema:
-              type: "integer"
-              minimum: 1
-              maximum: 50
-              default: 20
-          - name: "sort"
-            in: "query"
-            schema:
-              type: "string"
-        responses:
-          "200":
-            description: "Résultats paginés"
-            content:
-              "application/json":
-                schema:
-                  $ref: "#/components/schemas/PublicEventPage"
-          "400":
-            description: "Requête invalide"
-            content:
-              "application/problem+json":
-                schema:
-                  $ref: "#/components/schemas/ProblemDetail"
+        - name: "city"
+          in: "query"
+          required: false
+          description: "Ville du lieu, sans distinction de casse."
+          schema:
+            type: "string"
+        - name: "category"
+          in: "query"
+          required: false
+          description: "Identifiant UUID de la catégorie."
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "from"
+          in: "query"
+          required: false
+          description: "Début de période ISO-8601 (inclusif) sur la date de début de l'événement. Doit précéder 'to'."
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "to"
+          in: "query"
+          required: false
+          description: "Fin de période ISO-8601 (inclusif) sur la date de début de l'événement."
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "minPrice"
+          in: "query"
+          required: false
+          description: "Prix de départ minimal (le prix de départ est le tarif actif le moins cher)."
+          schema:
+            type: "number"
+            minimum: 0
+        - name: "maxPrice"
+          in: "query"
+          required: false
+          description: "Prix de départ maximal. Doit rester supérieur ou égal à minPrice."
+          schema:
+            type: "number"
+            minimum: 0
+        - name: "page"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 0
+            default: 0
+        - name: "size"
+          in: "query"
+          required: false
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: "sort"
+          in: "query"
+          required: false
+          description: "Champ et direction : startAt|price|title suivi de asc|desc. Défaut startAt,asc."
+          schema:
+            type: "string"
+            default: "startAt,asc"
       responses:
         "200":
-          description: "Par date de début croissante. Tableau vide si aucun résultat."
+          description: "Page de résultats triée de façon déterministe (clé secondaire : id)."
           content:
             "application/json":
               schema:
-                type: "array"
-                items:
-                  $ref: "#/components/schemas/EventResponse"
+                $ref: "#/components/schemas/PublicEventPage"
+        "400":
+          description: "Paramètre inconnu, tri non autorisé, dates ou bornes de prix invalides, size hors bornes."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /api/v1/events/{id}:
     get:
       summary: "Consulter un événement publié"
+      description: >
+        Fiche publique d'un événement PUBLISHED. Un brouillon, un événement fermé
+        ou inconnu renvoient 404 sans distinction. La réponse inclut catalogVersion
+        et, pour chaque tarif, l'indicateur availability (AVAILABLE, LIMITED, SOLD_OUT).
+        Aucune donnée d'organisateur, ni capacité ni stock brut de tarif ne sont exposés.
       parameters:
         - name: "id"
           in: "path"
@@ -676,14 +711,15 @@ components:
           format: date-time
     TicketTier:
       type: object
+      description: "Tarif public : la capacité et le stock brut ne sont jamais exposés ; seule la disponibilité agrégée est visible."
       required:
       - id
       - name
       - price
-      - capacity
       - maxPerOrder
       - salesStart
       - salesEnd
+      - availability
       properties:
         id:
           type: string
@@ -693,9 +729,6 @@ components:
         price:
           type: number
           minimum: 0
-        capacity:
-          type: integer
-          minimum: 1
         maxPerOrder:
           type: integer
           minimum: 1
@@ -705,6 +738,9 @@ components:
         salesEnd:
           type: string
           format: date-time
+        availability:
+          type: string
+          enum: ["AVAILABLE","LIMITED","SOLD_OUT"]
     EventRequest:
       type: object
       required:
@@ -757,6 +793,7 @@ components:
       - capacity
       - status
       - createdAt
+      - catalogVersion
       properties:
         id:
           type: string
@@ -785,6 +822,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        catalogVersion:
+          type: integer
+          format: int64
+          description: "Version de catalogue exposée au public, distincte de la version d'édition organisateur."
         venueId:
           type: string
           format: uuid
@@ -828,7 +869,7 @@ components:
             minimum: 0
     PublicEventPage:
       type: "object"
-      required: ["content","page","size","totalElements"]
+      required: ["content","page","size","totalElements","totalPages","sort"]
       properties:
         content:
           type: "array"
@@ -841,9 +882,14 @@ components:
         totalElements:
           type: "integer"
           format: "int64"
+        totalPages:
+          type: "integer"
+        sort:
+          type: "string"
+          description: "Tri effectivement appliqué, ex. startAt,asc"
     PublicEvent:
       type: "object"
-      required: ["id","title","startsAt","city","startingPrice"]
+      required: ["id","title","startsAt","startingPrice","availability","catalogVersion"]
       properties:
         id:
           type: "string"
@@ -853,10 +899,28 @@ components:
         startsAt:
           type: "string"
           format: "date-time"
+        endsAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
         city:
           type: "string"
+          nullable: true
+        categoryId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        categoryName:
+          type: "string"
+          nullable: true
         startingPrice:
           type: "number"
+        availability:
+          type: "string"
+          enum: ["AVAILABLE","LIMITED","SOLD_OUT"]
+        catalogVersion:
+          type: "integer"
+          format: "int64"
     ProblemDetail:
       type: "object"
       required: ["status"]

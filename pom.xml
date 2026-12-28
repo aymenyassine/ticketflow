@@ -24,6 +24,7 @@
     </properties>
 
     <modules>
+        <module>kafka-common</module>
         <module>security-common</module>
         <module>services/customer-service</module>
         <module>services/gateway-server</module>
@@ -32,6 +33,10 @@
         <module>services/event-service</module>
         <module>services/booking-service</module>
         <module>services/payment-service</module>
+        <module>services/notification-service</module>
+        <module>services/ticket-service</module>
+        <module>services/mcp-server</module>
+        <module>services/ai-assistant-service</module>
     </modules>
 
     <dependencyManagement>
@@ -45,4 +50,21 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

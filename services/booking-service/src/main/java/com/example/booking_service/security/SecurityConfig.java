@@ -48,6 +48,11 @@ public class SecurityConfig {
                             AuthorizationManagers.anyOf(AuthorityAuthorizationManager.hasRole("ADMIN"),
                                     internal))
                     .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("CLIENT")
+                    // TF-031 — rapports organisateur et administrateur
+                    .requestMatchers("/api/v1/reports", "/api/v1/reports/**")
+                        .access(AuthorizationManagers.anyOf(
+                                AuthorityAuthorizationManager.hasRole("ADMIN"),
+                                AuthorityAuthorizationManager.hasRole("ORGANISATEUR")))
                     .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(TicketFlowJwt.converter())))
                 .build();

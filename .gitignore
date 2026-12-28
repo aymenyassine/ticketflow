@@ -17,6 +17,8 @@ node_modules/
 *.iws
 out/
 docs/
+!web/docs/
+!web/docs/TF-026.md
 # OS
 .DS_Store
 
@@ -28,6 +30,7 @@ docs/
 
 # Documentation and test files kept locally
 *.md
+!web/docs/TF-026.md
 !kafka-common/README.md
 !services/ticket-service/README.md
 !services/mcp-server/README.md

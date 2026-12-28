@@ -129,4 +129,20 @@ describe('EventAdminPageComponent', () => {
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('Event must have future startsAt');
   });
+
+  it('should render localized i18n heading and accessible empty state', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/admin/events', EventAdminPageComponent);
+
+    const host = harness.routeNativeElement as HTMLElement;
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      'Chargement de vos événements',
+    );
+
+    httpMock.expectOne('/event-service/api/v1/admin/events').flush([]);
+    harness.detectChanges();
+
+    expect(host.querySelector('h1')?.textContent?.trim()).toBe('Console Organisateur');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Aucun événement géré');
+  });
 });

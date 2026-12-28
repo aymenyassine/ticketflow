@@ -53,6 +53,8 @@ public class GatewaySecurity {
                             "/mcp-server/mcp").permitAll()
                     .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/get_my_bookings",
                             "/mcp-server/api/v1/mcp/tools/get_booking_status").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.POST, "/ai-assistant-service/api/v1/assistant/telegram/webhook").permitAll()
+                    .pathMatchers("/ai-assistant-service/api/v1/assistant/**").hasRole("CLIENT")
                     .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

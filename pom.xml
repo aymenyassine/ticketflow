@@ -36,6 +36,7 @@
         <module>services/notification-service</module>
         <module>services/ticket-service</module>
         <module>services/mcp-server</module>
+        <module>services/ai-assistant-service</module>
     </modules>
 
     <dependencyManagement>

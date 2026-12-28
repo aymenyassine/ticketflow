@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: ai-assistant-service
+  config:
+    import: optional:configserver:http://localhost:8888
+  cloud:
+    config:
+      label: main
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 5000
+      circuitbreaker:
+        enabled: true
+        alphanumeric-ids:
+          enabled: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+server:
+  port: 8086
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  health:
+    defaults:
+      enabled: true
+
+# TF-029 — Configuration de l'assistant
+ticketflow:
+  assistant:
+    # LLM provider : "stub" (défaut) ou "openai"
+    llm:
+      provider: stub
+    # MCP server cible (TF-028)
+    mcp:
+      base-url: ${TICKETFLOW_MCP_BASE_URL:http://localhost:8085}
+      allowlist: get_events,get_event,get_my_bookings,get_my_payments
+      personal-tools: get_my_bookings,get_my_payments
+    # Sessions TTL
+    session:
+      ttl-seconds: 600
+      cleanup-ms: 60000

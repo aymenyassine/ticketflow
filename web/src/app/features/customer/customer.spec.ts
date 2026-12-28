@@ -421,4 +421,45 @@ describe('TF-024', () => {
     expect(text?.includes(ticket.code)).toBe(visible);
     if (id === 'foreign') expect(text).toContain('accès refusé');
   });
+  it('associates explicit labels on ProfileComponent and renders error via status-message', async () => {
+    const f = TestBed.createComponent(ProfileComponent);
+    await render(f);
+    http.expectOne(profile).flush({ detail: 'Not found' }, { status: 404, statusText: 'Not Found' });
+    await render(f);
+
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('label[for="profile-first-name"]')).not.toBeNull();
+    expect(el.querySelector('label[for="profile-last-name"]')).not.toBeNull();
+    expect(el.querySelector('label[for="profile-email"]')).not.toBeNull();
+
+    f.componentInstance.form.setValue({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+    });
+    f.componentInstance.create();
+    http.expectOne(profile).flush({ detail: 'Conflict' }, { status: 409, statusText: 'Conflict' });
+    await render(f);
+
+    expect(el.querySelector('app-status-message [role="alert"]')?.textContent).toContain('Opération refusée');
+  });
+  it('exposes aria-invalid, aria-describedby, and app-form-error on BookingComponent #booking-quantity', async () => {
+    const f = TestBed.createComponent(BookingComponent);
+    f.componentRef.setInput('id', event.id);
+    await render(f);
+    http.expectOne(`/event-service/api/v1/events/${event.id}`).flush(event);
+    http.expectOne(profile).flush({ id: 'c1', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: null, status: 'ACTIVE' });
+    await render(f);
+
+    f.componentInstance.quantity = 0;
+    await render(f);
+
+    const el = f.nativeElement as HTMLElement;
+    const qtyInput = el.querySelector('#booking-quantity') as HTMLInputElement | null;
+    expect(qtyInput?.getAttribute('aria-invalid')).toBe('true');
+    expect(qtyInput?.getAttribute('aria-describedby')).toBe('booking-quantity-error');
+    expect(el.querySelector('p#booking-quantity-error[role="alert"]')?.textContent).toContain(
+      'Saisissez un nombre entier entre 1 et',
+    );
+  });
 });

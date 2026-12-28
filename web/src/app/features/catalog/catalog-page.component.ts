@@ -14,6 +14,7 @@ import {
 } from '../../core/api/event-api.service';
 import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../shared/availability';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
 const DEFAULT_SORT: PublicEventSort = 'startAt,asc';
 const DEFAULT_SIZE = 20;
@@ -85,63 +86,65 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     <div class="catalog-page">
       <header class="catalog-header">
         <div>
-          <h1 class="catalog-title">Catalogue des événements</h1>
+          <h1 class="catalog-title">{{ uiMessage(messages.catalogTitle) }}</h1>
           <p class="catalog-subtitle">
-            Explorez les événements publiés, filtrez par ville, catégorie, prix ou date.
+            {{ uiMessage(messages.catalogSubtitle) }}
           </p>
         </div>
       </header>
 
-      <section class="filters-panel" aria-label="Filtres de recherche">
+      <section class="filters-panel" [attr.aria-label]="uiMessage(messages.catalogFiltersAria)">
         <form [formGroup]="filterForm" (ngSubmit)="onApplyFilters()" class="filters-form">
           <div class="filters-grid">
-            <label class="field">
-              <span>Recherche</span>
+            <div class="field">
+              <label for="catalog-filter-q">{{ uiMessage(messages.catalogFilterSearch) }}</label>
               <input
+                id="catalog-filter-q"
                 type="search"
                 formControlName="q"
                 placeholder="Titre, artiste, mot-clé..."
                 maxlength="200"
               />
-            </label>
+            </div>
 
-            <label class="field">
-              <span>Ville</span>
-              <input type="text" formControlName="city" placeholder="Paris, Lyon..." maxlength="200" />
-            </label>
+            <div class="field">
+              <label for="catalog-filter-city">{{ uiMessage(messages.catalogFilterCity) }}</label>
+              <input id="catalog-filter-city" type="text" formControlName="city" placeholder="Paris, Lyon..." maxlength="200" />
+            </div>
 
-            <label class="field">
-              <span>Catégorie (UUID)</span>
+            <div class="field">
+              <label for="catalog-filter-category">{{ uiMessage(messages.catalogFilterCategory) }}</label>
               <input
+                id="catalog-filter-category"
                 type="text"
                 formControlName="category"
                 placeholder="ex. 550e8400-e29b-41d4-a716-446655440000"
               />
-            </label>
+            </div>
 
-            <label class="field">
-              <span>Prix min (€)</span>
-              <input type="number" min="0" step="0.01" formControlName="minPrice" placeholder="0" />
-            </label>
+            <div class="field">
+              <label for="catalog-filter-min-price">{{ uiMessage(messages.catalogFilterMinPrice) }}</label>
+              <input id="catalog-filter-min-price" type="number" min="0" step="0.01" formControlName="minPrice" placeholder="0" />
+            </div>
 
-            <label class="field">
-              <span>Prix max (€)</span>
-              <input type="number" min="0" step="0.01" formControlName="maxPrice" placeholder="500" />
-            </label>
+            <div class="field">
+              <label for="catalog-filter-max-price">{{ uiMessage(messages.catalogFilterMaxPrice) }}</label>
+              <input id="catalog-filter-max-price" type="number" min="0" step="0.01" formControlName="maxPrice" placeholder="500" />
+            </div>
 
-            <label class="field">
-              <span>À partir du</span>
-              <input type="date" formControlName="from" />
-            </label>
+            <div class="field">
+              <label for="catalog-filter-from">{{ uiMessage(messages.catalogFilterFrom) }}</label>
+              <input id="catalog-filter-from" type="date" formControlName="from" />
+            </div>
 
-            <label class="field">
-              <span>Jusqu'au</span>
-              <input type="date" formControlName="to" />
-            </label>
+            <div class="field">
+              <label for="catalog-filter-to">{{ uiMessage(messages.catalogFilterTo) }}</label>
+              <input id="catalog-filter-to" type="date" formControlName="to" />
+            </div>
 
-            <label class="field">
-              <span>Trier par</span>
-              <select formControlName="sort">
+            <div class="field">
+              <label for="catalog-filter-sort">{{ uiMessage(messages.catalogFilterSort) }}</label>
+              <select id="catalog-filter-sort" formControlName="sort">
                 <option value="startAt,asc">Date (plus proche)</option>
                 <option value="startAt,desc">Date (plus lointaine)</option>
                 <option value="price,asc">Prix croissant</option>
@@ -149,22 +152,22 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
                 <option value="title,asc">Titre (A → Z)</option>
                 <option value="title,desc">Titre (Z → A)</option>
               </select>
-            </label>
+            </div>
 
-            <label class="field">
-              <span>Résultats / page</span>
-              <select formControlName="size">
+            <div class="field">
+              <label for="catalog-filter-size">{{ uiMessage(messages.catalogFilterSize) }}</label>
+              <select id="catalog-filter-size" formControlName="size">
                 <option [ngValue]="10">10</option>
                 <option [ngValue]="20">20</option>
                 <option [ngValue]="50">50</option>
               </select>
-            </label>
+            </div>
           </div>
 
           <div class="filters-actions">
-            <button type="submit" class="btn btn--primary">Rechercher</button>
+            <button type="submit" class="btn btn--primary">{{ uiMessage(messages.catalogActionSearch) }}</button>
             <button type="button" class="btn btn--secondary" (click)="onResetFilters()">
-              Réinitialiser
+              {{ uiMessage(messages.catalogActionReset) }}
             </button>
           </div>
         </form>
@@ -173,8 +176,8 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       @if (loading()) {
         <app-loading-state
           mode="loading"
-          title="Chargement du catalogue"
-          message="Recherche des événements publiés en cours..."
+          [title]="uiMessage(messages.catalogLoadingTitle)"
+          [message]="uiMessage(messages.catalogLoadingMessage)"
         />
       } @else if (error(); as currentError) {
         <app-loading-state
@@ -182,20 +185,20 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
           [title]="currentError.title"
           [message]="currentError.detail"
           [showRetry]="true"
-          retryLabel="Réessayer"
+          [retryLabel]="uiMessage(messages.catalogErrorRetry)"
           (retry)="reload()"
         />
       } @else if (events().length === 0) {
         <app-loading-state
           mode="empty"
-          title="Aucun événement trouvé"
-          message="Essayez d'élargir vos filtres ou de réinitialiser la recherche."
+          [title]="uiMessage(messages.catalogEmptyTitle)"
+          [message]="uiMessage(messages.catalogEmptyMessage)"
           [showRetry]="true"
-          retryLabel="Réinitialiser les filtres"
+          [retryLabel]="uiMessage(messages.catalogEmptyRetry)"
           (retry)="onResetFilters()"
         />
       } @else {
-        <section aria-label="Résultats du catalogue" class="results-section">
+        <section [attr.aria-label]="uiMessage(messages.catalogResultsAria)" class="results-section">
           <div class="results-meta">
             <span>{{ totalElements() }} événement(s)</span>
             <span>Page {{ displayPage() }} / {{ displayTotalPages() }}</span>
@@ -207,7 +210,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
               <article class="event-card">
                 <div class="event-card__top">
                   <span class="event-card__category">
-                    {{ event.categoryName || 'Sans catégorie' }}
+                    {{ event.categoryName || uiMessage(messages.catalogCardNoCategory) }}
                   </span>
                   <span [class]="availability.badgeClass">
                     {{ availability.label }}
@@ -222,11 +225,11 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
                 <dl class="event-card__details">
                   <div>
-                    <dt>Ville</dt>
-                    <dd>{{ event.city || 'Lieu à confirmer' }}</dd>
+                    <dt>{{ uiMessage(messages.catalogFilterCity) }}</dt>
+                    <dd>{{ event.city || uiMessage(messages.catalogCardCityFallback) }}</dd>
                   </div>
                   <div>
-                    <dt>Date</dt>
+                    <dt>{{ uiMessage(messages.organizerTableDate) }}</dt>
                     <dd>{{ formatDate(event.startsAt) }}</dd>
                   </div>
                   <div>
@@ -241,21 +244,21 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
                 <div class="event-card__footer">
                   <a [routerLink]="['/events', event.id]" class="btn btn--secondary btn--sm">
-                    Voir la fiche
+                    {{ uiMessage(messages.catalogCardView) }}
                   </a>
                 </div>
               </article>
             }
           </div>
 
-          <nav class="pagination" aria-label="Pagination du catalogue">
+          <nav class="pagination" [attr.aria-label]="uiMessage(messages.catalogPaginationAria)">
             <button
               type="button"
               class="btn btn--secondary"
               [disabled]="!hasPreviousPage()"
               (click)="onPageChange(currentPage() - 1)"
             >
-              Précédent
+              {{ uiMessage(messages.catalogPaginationPrevious) }}
             </button>
             <span class="pagination__info">
               Page {{ displayPage() }} / {{ displayTotalPages() }} ({{ totalElements() }} résultats)
@@ -266,7 +269,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
               [disabled]="!hasNextPage()"
               (click)="onPageChange(currentPage() + 1)"
             >
-              Suivant
+              {{ uiMessage(messages.catalogPaginationNext) }}
             </button>
           </nav>
         </section>
@@ -277,6 +280,10 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     .catalog-page {
       display: grid;
       gap: 1.5rem;
+    }
+
+    .catalog-page > * {
+      min-width: 0;
     }
 
     .catalog-title {
@@ -295,6 +302,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       border: 1px solid var(--border-color, #d8dee9);
       border-radius: 0.75rem;
       padding: 1.25rem;
+      min-width: 0;
     }
 
     .filters-form {
@@ -304,7 +312,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
     .filters-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
       gap: 0.875rem;
     }
 
@@ -314,6 +322,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       font-size: 0.875rem;
       font-weight: 500;
       color: var(--text-primary, #0f172a);
+      min-width: 0;
     }
 
     .field input,
@@ -341,15 +350,17 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
     .results-meta {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
+      gap: 0.5rem;
       font-size: 0.9rem;
       color: var(--text-secondary, #475569);
     }
 
     .events-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
       gap: 1rem;
     }
 
@@ -361,10 +372,12 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       border-radius: 0.75rem;
       border: 1px solid var(--border-color, #d8dee9);
       background: var(--surface-card, #ffffff);
+      min-width: 0;
     }
 
     .event-card__top {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
@@ -402,6 +415,10 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       margin: 0;
     }
 
+    .event-card__details > div {
+      min-width: 0;
+    }
+
     .event-card__details dt {
       font-size: 0.75rem;
       color: var(--text-secondary, #475569);
@@ -437,6 +454,17 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       font-size: 0.9rem;
       color: var(--text-secondary, #475569);
     }
+
+    @media (max-width: 480px) {
+      .filters-panel,
+      .event-card {
+        padding: 0.9rem;
+      }
+
+      .event-card__details {
+        grid-template-columns: 1fr;
+      }
+    }
   `,
 })
 export class CatalogPageComponent {
@@ -446,6 +474,9 @@ export class CatalogPageComponent {
   private readonly eventApi = inject(EventApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly reloadTrigger = new Subject<void>();
+
+  readonly uiMessage = uiMessage;
+  readonly messages = UI_MESSAGES;
 
   readonly filterForm = this.fb.nonNullable.group({
     q: [''],
@@ -495,8 +526,8 @@ export class CatalogPageComponent {
                   : {
                       kind: 'HTTP_ERROR',
                       status: null,
-                      title: 'Erreur inattendue',
-                      detail: 'Impossible de charger le catalogue.',
+                      title: uiMessage(UI_MESSAGES.catalogErrorUnexpectedTitle),
+                      detail: uiMessage(UI_MESSAGES.catalogErrorLoadDetail),
                     },
               );
               return of<PublicEventPage | null>(null);

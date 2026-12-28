@@ -12,6 +12,7 @@ import {
 import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../shared/availability';
 import { canRequestBooking } from '../customer/booking-availability';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
 @Component({
   selector: 'app-event-detail',
@@ -19,15 +20,15 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
   imports: [RouterLink, LoadingStateComponent],
   template: `
     <div class="detail-page">
-      <nav aria-label="Fil d'Ariane">
-        <a routerLink="/catalog" class="back-link">← Retour au catalogue</a>
+      <nav [attr.aria-label]="uiMessage(messages.eventDetailBreadcrumbAria)">
+        <a routerLink="/catalog" class="back-link">{{ uiMessage(messages.eventDetailBackToCatalog) }}</a>
       </nav>
 
       @if (loading()) {
         <app-loading-state
           mode="loading"
-          title="Chargement de l'événement"
-          message="Récupération des informations et des tarifs disponibles..."
+          [title]="uiMessage(messages.eventDetailLoadingTitle)"
+          [message]="uiMessage(messages.eventDetailLoadingMessage)"
         />
       } @else if (error(); as currentError) {
         <app-loading-state
@@ -35,14 +36,14 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
           [title]="currentError.title"
           [message]="currentError.detail"
           [showRetry]="currentError.kind !== 'NOT_FOUND'"
-          retryLabel="Réessayer"
+          [retryLabel]="uiMessage(messages.catalogErrorRetry)"
           (retry)="reload()"
         />
       } @else if (event(); as detail) {
         <article class="event-detail">
           <header class="event-detail__header">
             <div class="event-detail__meta">
-              <span class="event-detail__category">{{ detail.category || 'Événement' }}</span>
+              <span class="event-detail__category">{{ detail.category || uiMessage(messages.eventDetailCategoryFallback) }}</span>
               <span class="event-detail__version">Catalogue v{{ detail.catalogVersion }}</span>
             </div>
             <h1 class="event-detail__title">{{ detail.title }}</h1>
@@ -53,38 +54,38 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
 
           <dl class="event-detail__facts">
             <div class="fact-card">
-              <dt>Lieu</dt>
+              <dt>{{ uiMessage(messages.eventDetailFactVenue) }}</dt>
               <dd>{{ detail.venue }}{{ detail.city ? ' — ' + detail.city : '' }}</dd>
             </div>
             <div class="fact-card">
-              <dt>Début</dt>
+              <dt>{{ uiMessage(messages.eventDetailFactStartsAt) }}</dt>
               <dd>{{ formatDate(detail.startsAt) }}</dd>
             </div>
             <div class="fact-card">
-              <dt>Fin</dt>
+              <dt>{{ uiMessage(messages.eventDetailFactEndsAt) }}</dt>
               <dd>{{ formatDate(detail.endsAt) }}</dd>
             </div>
             <div class="fact-card">
-              <dt>Tarif de base</dt>
+              <dt>{{ uiMessage(messages.eventDetailFactBasePrice) }}</dt>
               <dd class="fact-card__price">{{ formatPrice(detail.price) }}</dd>
             </div>
           </dl>
 
           <section class="tiers-section" aria-labelledby="tiers-heading">
-            <h2 id="tiers-heading" class="tiers-heading">Catégories de billets</h2>
+            <h2 id="tiers-heading" class="tiers-heading">{{ uiMessage(messages.eventDetailTiersHeading) }}</h2>
 
             @if (!canRequestBooking(detail)) {
-              <p role="status">Les réservations sont fermées pour cet événement.</p>
+              <p role="status">{{ uiMessage(messages.eventDetailBookingClosed) }}</p>
             }
             @if (detail.tiers.length === 0) {
               <app-loading-state
                 mode="empty"
-                title="Tarif unique"
-                message="Aucune catégorie de billet distincte n'est configurée pour cet événement."
+                [title]="uiMessage(messages.eventDetailTiersEmptyTitle)"
+                [message]="uiMessage(messages.eventDetailTiersEmptyMessage)"
               />
               @if (canRequestBooking(detail)) {
                 <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]">
-                  Réserver au tarif unique
+                  {{ uiMessage(messages.eventDetailTiersBookSingle) }}
                 </a>
               }
             } @else {
@@ -103,21 +104,21 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
 
                     <dl class="tier-card__meta">
                       <div>
-                        <dt>Maximum par commande</dt>
+                        <dt>{{ uiMessage(messages.eventDetailTiersMaxPerOrder) }}</dt>
                         <dd>{{ tier.maxPerOrder }} billet(s)</dd>
                       </div>
                       <div>
-                        <dt>Ouverture des ventes</dt>
+                        <dt>{{ uiMessage(messages.eventDetailTiersSalesStart) }}</dt>
                         <dd>{{ formatDate(tier.salesStart) }}</dd>
                       </div>
                       <div>
-                        <dt>Clôture des ventes</dt>
+                        <dt>{{ uiMessage(messages.eventDetailTiersSalesEnd) }}</dt>
                         <dd>{{ formatDate(tier.salesEnd) }}</dd>
                       </div>
                     </dl>
                     @if (canRequestBooking(detail) && tier.availability !== 'SOLD_OUT') {
                       <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]"
-                         [queryParams]="{ tier: tier.id }" [attr.aria-label]="'Réserver — ' + tier.name">Réserver</a>
+                         [queryParams]="{ tier: tier.id }" [attr.aria-label]="uiMessage(messages.eventDetailTiersBook) + ' — ' + tier.name">{{ uiMessage(messages.eventDetailTiersBook) }}</a>
                     }
                   </article>
                 }
@@ -134,10 +135,15 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
       gap: 1.5rem;
     }
 
+    .detail-page > * {
+      min-width: 0;
+    }
+
     .back-link {
       display: inline-flex;
       align-items: center;
       gap: 0.35rem;
+      min-height: 2.75rem;
       color: var(--brand-primary, #1d4ed8);
       font-weight: 600;
       text-decoration: none;
@@ -156,6 +162,7 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
       border: 1px solid var(--border-color, #d8dee9);
       border-radius: 0.75rem;
       padding: 1.5rem;
+      min-width: 0;
     }
 
     .event-detail__meta {
@@ -194,7 +201,7 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
 
     .event-detail__facts {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
       gap: 1rem;
       margin: 0;
     }
@@ -204,6 +211,7 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
       border-radius: 0.6rem;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
+      min-width: 0;
     }
 
     .fact-card dt {
@@ -237,7 +245,7 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
 
     .tiers-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
       gap: 1rem;
     }
 
@@ -248,10 +256,12 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
       border-radius: 0.75rem;
       border: 1px solid var(--border-color, #d8dee9);
       background: #ffffff;
+      min-width: 0;
     }
 
     .tier-card__header {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
@@ -287,6 +297,13 @@ import { LoadingStateComponent } from '../../shared/loading-state/loading-state.
       font-weight: 500;
       color: var(--text-primary, #0f172a);
     }
+
+    @media (max-width: 480px) {
+      .event-detail,
+      .tier-card {
+        padding: 1rem;
+      }
+    }
   `,
 })
 export class EventDetailComponent {
@@ -295,6 +312,8 @@ export class EventDetailComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly reloadTrigger = new Subject<void>();
 
+  readonly uiMessage = uiMessage;
+  readonly messages = UI_MESSAGES;
   readonly loading = signal<boolean>(true);
   readonly error = signal<ApiError | null>(null);
   readonly event = signal<EventResponse | null>(null);
@@ -317,8 +336,8 @@ export class EventDetailComponent {
             this.error.set({
               kind: 'NOT_FOUND',
               status: 404,
-              title: 'Événement introuvable',
-              detail: "Identifiant d'événement manquant.",
+              title: uiMessage(UI_MESSAGES.eventDetailErrorNotFoundTitle),
+              detail: uiMessage(UI_MESSAGES.eventDetailErrorMissingId),
             });
             this.loading.set(false);
             return of<EventResponse | null>(null);
@@ -332,8 +351,8 @@ export class EventDetailComponent {
                   : {
                       kind: 'HTTP_ERROR',
                       status: null,
-                      title: 'Erreur inattendue',
-                      detail: "Impossible de charger la fiche de l'événement.",
+                      title: uiMessage(UI_MESSAGES.catalogErrorUnexpectedTitle),
+                      detail: uiMessage(UI_MESSAGES.eventDetailErrorLoadDetail),
                     },
               );
               return of<EventResponse | null>(null);

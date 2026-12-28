@@ -24,6 +24,8 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand__name')?.textContent).toContain('TicketFlow');
     expect(compiled.querySelector('router-outlet')).not.toBeNull();
+    expect(compiled.querySelector('.skip-link')?.textContent).toContain('Aller au contenu principal');
+    expect(compiled.querySelector('.skip-link')?.getAttribute('href')).toBe('#main-content');
   });
 
   it('should expose public /catalog and /events/:id routes without authGuard', () => {

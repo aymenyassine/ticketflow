@@ -11,9 +11,12 @@ import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../s
 import { CustomerStateComponent } from './customer-state.component';
 import { OperationKeyService } from './operation-key.service';
 import { canRequestBooking } from './booking-availability';
+import { FormErrorComponent } from '../../shared/form-error/form-error.component';
+import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
+import { uiMessage } from '../../shared/i18n/messages';
 
 @Component({
-  imports: [FormsModule, RouterLink, CustomerStateComponent],
+  imports: [FormsModule, RouterLink, CustomerStateComponent, FormErrorComponent, StatusMessageComponent],
   template: `<h2>Réserver</h2>
     <app-customer-state [source]="data" />
     @if (data.error()) {
@@ -33,8 +36,7 @@ import { canRequestBooking } from './booking-availability';
         @let choice = selected();
         <form #reservation="ngForm" (ngSubmit)="submit()">
           @if (event.tiers.length) {
-            <label
-              >Tarif<select
+              <label for="booking-tier">Tarif</label><select id="booking-tier"
                 name="tier"
                 required
                 [ngModel]="choice?.id"
@@ -47,14 +49,12 @@ import { canRequestBooking } from './booking-availability';
                     {{ availability(item.availability).label }}
                   </option>
                 }
-              </select></label
-            >
+              </select>
           } @else {
             <p>Tarif unique · {{ price(event.price) }}</p>
           }
           @if (choice || !event.tiers.length) {
-            <label
-              >Quantité (1 à {{ limit(choice) }})<input
+              <label for="booking-quantity">Quantité (1 à {{ limit(choice) }})</label><input id="booking-quantity"
                 type="number"
                 name="quantity"
                 min="1"
@@ -63,12 +63,11 @@ import { canRequestBooking } from './booking-availability';
                 required
                 [(ngModel)]="quantity"
                 [disabled]="busy()"
-            /></label>
-            @if (!open(choice)) {
-              <p role="alert">Ce tarif est complet ou hors période de vente.</p>
-            } @else if (!valid(choice)) {
-              <p role="alert">Saisissez un nombre entier entre 1 et {{ limit(choice) }}.</p>
-            } @else {
+                [attr.aria-invalid]="!valid(choice)"
+                [attr.aria-describedby]="'booking-quantity-error'"
+            />
+            <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
+            @if (valid(choice)) {
               <p>
                 Estimation pour {{ quantity }} billet(s) ·
                 {{ price((choice?.price ?? event.price) * quantity) }}. Montant définitif à l’étape
@@ -83,7 +82,7 @@ import { canRequestBooking } from './booking-availability';
             </button>
           }
           @if (error()) {
-            <p role="alert">{{ error() }}</p>
+            <app-status-message mode="error" [title]="uiMessage('booking.error')" [message]="error()" />
             <a routerLink="/customer/history">Vérifier mes réservations</a>
           }
         </form>
@@ -91,6 +90,7 @@ import { canRequestBooking } from './booking-availability';
     }`,
 })
 export class BookingComponent {
+  readonly uiMessage = uiMessage;
   id = input.required<string>();
   tier = input<string>();
   private events = inject(EventApiService);
@@ -139,6 +139,15 @@ export class BookingComponent {
       this.quantity >= 1 &&
       this.quantity <= this.limit(t)
     );
+  }
+  quantityError(t?: EventTierResponse): string {
+    if (!this.open(t)) {
+      return 'Ce tarif est complet ou hors période de vente.';
+    }
+    if (!this.valid(t)) {
+      return `Saisissez un nombre entier entre 1 et ${this.limit(t)}.`;
+    }
+    return '';
   }
   submit() {
     if (this.busy() || !this.data.hasValue()) return;

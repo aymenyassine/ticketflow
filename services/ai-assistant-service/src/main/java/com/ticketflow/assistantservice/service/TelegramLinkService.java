@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Persistent and single-use Telegram account-linking service for TF-030. */
 @Service
@@ -24,6 +25,7 @@ public class TelegramLinkService {
     private final JdbcTemplate jdbc;
     private final long linkTtlSeconds;
     private final long activeLinkTtlSeconds;
+    private final ConcurrentHashMap<String, CachedToken> tokenCache = new ConcurrentHashMap<>();
 
     public TelegramLinkService(JdbcTemplate jdbc,
             @Value("${ticketflow.assistant.telegram.link-ttl-seconds:300}") long linkTtlSeconds,
@@ -44,8 +46,13 @@ public class TelegramLinkService {
         String code = randomCode();
         Instant expiresAt = Instant.now().plusSeconds(linkTtlSeconds);
         jdbc.update("DELETE FROM telegram_links WHERE owner_subject = ? AND status = 'PENDING'", ownerSubject);
-        jdbc.update("INSERT INTO telegram_links (code_hash, owner_subject, bearer_token, pending_expires_at, status) "
-                        + "VALUES (?, ?, ?, ?, 'PENDING')", hash(code), ownerSubject, bearerToken, expiresAt);
+        jdbc.update("INSERT INTO telegram_links (code_hash, owner_subject, pending_expires_at, status) "
+                        + "VALUES (?, ?, ?, 'PENDING')", hash(code), ownerSubject, expiresAt);
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            tokenCache.put(ownerSubject, new CachedToken(bearerToken, expiresAt));
+        } else {
+            tokenCache.remove(ownerSubject);
+        }
         return new LinkCodeResult(code, expiresAt);
     }
 
@@ -55,17 +62,25 @@ public class TelegramLinkService {
             return Optional.empty();
         }
         String codeHash = hash(code.trim().toUpperCase(Locale.ROOT));
-        var rows = jdbc.query("SELECT owner_subject, bearer_token, pending_expires_at FROM telegram_links "
+        var rows = jdbc.query("SELECT owner_subject, pending_expires_at FROM telegram_links "
                         + "WHERE code_hash = ? AND status = 'PENDING'",
-                (rs, rowNum) -> new PendingRow(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant()), codeHash);
+                (rs, rowNum) -> new PendingRow(rs.getString(1), rs.getTimestamp(2).toInstant()), codeHash);
         if (rows.isEmpty()) return Optional.empty();
         PendingRow pending = rows.getFirst();
         Instant now = Instant.now();
         if (!now.isBefore(pending.expiresAt())) {
             jdbc.update("DELETE FROM telegram_links WHERE code_hash = ?", codeHash);
+            tokenCache.computeIfPresent(pending.ownerSubject(), (k, v) -> v.isExpired(now) ? null : v);
             return Optional.empty();
         }
         Instant activeExpiresAt = now.plusSeconds(activeLinkTtlSeconds);
+        jdbc.queryForList("SELECT owner_subject FROM telegram_links WHERE telegram_chat_id = ? AND status = 'ACTIVE'",
+                        String.class, telegramChatId)
+                .forEach(owner -> {
+                    if (!owner.equals(pending.ownerSubject())) {
+                        tokenCache.remove(owner);
+                    }
+                });
         jdbc.update("DELETE FROM telegram_links WHERE telegram_chat_id = ? AND status IN ('REVOKED', 'EXPIRED')",
                 telegramChatId);
         jdbc.update("UPDATE telegram_links SET status = 'REVOKED', revoked_at = ? "
@@ -73,31 +88,39 @@ public class TelegramLinkService {
         int updated = jdbc.update("UPDATE telegram_links SET telegram_chat_id = ?, linked_at = ?, "
                         + "active_expires_at = ?, status = 'ACTIVE' WHERE code_hash = ? AND status = 'PENDING'",
                 telegramChatId, now, activeExpiresAt, codeHash);
-        return updated == 1
-                ? Optional.of(new LinkedAccount(pending.ownerSubject(), pending.bearerToken(), now, activeExpiresAt))
-                : Optional.empty();
-    }
-
-    @Transactional(readOnly = true)
-    public Optional<LinkedAccount> getLinkedAccount(String telegramChatId) {
-        if (telegramChatId == null || telegramChatId.isBlank()) return Optional.empty();
-        var rows = jdbc.query("SELECT owner_subject, bearer_token, linked_at, active_expires_at FROM telegram_links "
-                        + "WHERE telegram_chat_id = ? AND status = 'ACTIVE'",
-                (rs, rowNum) -> new LinkedAccount(rs.getString(1), rs.getString(2),
-                        rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), telegramChatId);
-        if (rows.isEmpty()) return Optional.empty();
-        LinkedAccount linked = rows.getFirst();
-        if (linked.isExpired()) {
-            jdbc.update("UPDATE telegram_links SET status = 'EXPIRED', revoked_at = ? "
-                            + "WHERE telegram_chat_id = ? AND status = 'ACTIVE'", Instant.now(), telegramChatId);
+        if (updated != 1) {
             return Optional.empty();
         }
-        return Optional.of(linked);
+        CachedToken refreshed = tokenCache.computeIfPresent(pending.ownerSubject(),
+                (k, v) -> v.isExpired(now) ? null : new CachedToken(v.bearerToken(), activeExpiresAt));
+        String bearerToken = refreshed != null ? refreshed.bearerToken() : null;
+        return Optional.of(new LinkedAccount(pending.ownerSubject(), bearerToken, now, activeExpiresAt));
+    }
+
+    @Transactional
+    public Optional<LinkedAccount> getLinkedAccount(String telegramChatId) {
+        if (telegramChatId == null || telegramChatId.isBlank()) return Optional.empty();
+        var rows = jdbc.query("SELECT owner_subject, linked_at, active_expires_at FROM telegram_links "
+                        + "WHERE telegram_chat_id = ? AND status = 'ACTIVE'",
+                (rs, rowNum) -> new ActiveRow(rs.getString(1),
+                        rs.getTimestamp(2).toInstant(), rs.getTimestamp(3).toInstant()), telegramChatId);
+        if (rows.isEmpty()) return Optional.empty();
+        ActiveRow active = rows.getFirst();
+        Instant now = Instant.now();
+        if (now.isAfter(active.expiresAt())) {
+            jdbc.update("UPDATE telegram_links SET status = 'EXPIRED', revoked_at = ? "
+                            + "WHERE telegram_chat_id = ? AND status = 'ACTIVE'", now, telegramChatId);
+            tokenCache.remove(active.ownerSubject());
+            return Optional.empty();
+        }
+        String bearerToken = getValidCachedToken(active.ownerSubject(), now);
+        return Optional.of(new LinkedAccount(active.ownerSubject(), bearerToken, active.linkedAt(), active.expiresAt()));
     }
 
     @Transactional
     public void revokeByOwner(String ownerSubject) {
         if (ownerSubject == null || ownerSubject.isBlank()) return;
+        tokenCache.remove(ownerSubject);
         jdbc.update("DELETE FROM telegram_links WHERE owner_subject = ? AND status = 'REVOKED'", ownerSubject);
         jdbc.update("UPDATE telegram_links SET status = 'REVOKED', revoked_at = ? "
                         + "WHERE owner_subject = ? AND status IN ('ACTIVE', 'PENDING')", Instant.now(), ownerSubject);
@@ -106,6 +129,9 @@ public class TelegramLinkService {
     @Transactional
     public void unlink(String telegramChatId) {
         if (telegramChatId == null || telegramChatId.isBlank()) return;
+        jdbc.queryForList("SELECT owner_subject FROM telegram_links WHERE telegram_chat_id = ? AND status = 'ACTIVE'",
+                        String.class, telegramChatId)
+                .forEach(tokenCache::remove);
         jdbc.update("DELETE FROM telegram_links WHERE telegram_chat_id = ? AND status = 'REVOKED'", telegramChatId);
         jdbc.update("UPDATE telegram_links SET status = 'REVOKED', revoked_at = ? "
                         + "WHERE telegram_chat_id = ? AND status = 'ACTIVE'", Instant.now(), telegramChatId);
@@ -118,6 +144,19 @@ public class TelegramLinkService {
         jdbc.update("DELETE FROM telegram_links WHERE status = 'PENDING' AND pending_expires_at <= ?", now);
         jdbc.update("UPDATE telegram_links SET status = 'EXPIRED', revoked_at = ? "
                         + "WHERE status = 'ACTIVE' AND active_expires_at <= ?", now, now);
+        tokenCache.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
+    }
+
+    private String getValidCachedToken(String ownerSubject, Instant now) {
+        CachedToken cached = tokenCache.get(ownerSubject);
+        if (cached == null) {
+            return null;
+        }
+        if (cached.isExpired(now)) {
+            tokenCache.remove(ownerSubject, cached);
+            return null;
+        }
+        return cached.bearerToken();
     }
 
     private String randomCode() {
@@ -137,7 +176,11 @@ public class TelegramLinkService {
         }
     }
 
-    private record PendingRow(String ownerSubject, String bearerToken, Instant expiresAt) {}
+    private record PendingRow(String ownerSubject, Instant expiresAt) {}
+    private record ActiveRow(String ownerSubject, Instant linkedAt, Instant expiresAt) {}
+    private record CachedToken(String bearerToken, Instant expiresAt) {
+        boolean isExpired(Instant now) { return !now.isBefore(expiresAt); }
+    }
     public record LinkCodeResult(String code, Instant expiresAt) {}
     public record LinkedAccount(String ownerSubject, String bearerToken, Instant linkedAt, Instant expiresAt) {
         boolean isExpired() { return Instant.now().isAfter(expiresAt); }

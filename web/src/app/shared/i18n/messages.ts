@@ -160,6 +160,17 @@ export const UI_MESSAGES = {
   reportsTableAvailable: 'reports.table.available',
   reportsTableOccupancy: 'reports.table.occupancy',
   profileTitle: 'profile.title',
+  profileTelegramTitle: 'profile.telegram.title',
+  profileTelegramDescription: 'profile.telegram.description',
+  profileTelegramGenerate: 'profile.telegram.generate',
+  profileTelegramGenerating: 'profile.telegram.generating',
+  profileTelegramRevoke: 'profile.telegram.revoke',
+  profileTelegramRevoking: 'profile.telegram.revoking',
+  profileTelegramCodeLabel: 'profile.telegram.codeLabel',
+  profileTelegramCommandLabel: 'profile.telegram.commandLabel',
+  profileTelegramExpiresLabel: 'profile.telegram.expiresLabel',
+  profileTelegramRevokedSuccess: 'profile.telegram.revokedSuccess',
+  profileTelegramError: 'profile.telegram.error',
 } as const;
 
 const FRENCH_MESSAGES: Record<string, string> = {
@@ -342,6 +353,19 @@ const FRENCH_MESSAGES: Record<string, string> = {
   [UI_MESSAGES.reportsTableAvailable]: 'Disponibles',
   [UI_MESSAGES.reportsTableOccupancy]: "Taux d'occupation",
   [UI_MESSAGES.profileTitle]: 'Mon profil',
+  [UI_MESSAGES.profileTelegramTitle]: 'Lier mon compte Telegram',
+  [UI_MESSAGES.profileTelegramDescription]:
+    'Générez un code temporaire puis envoyez la commande ci-dessous à votre assistant Telegram.',
+  [UI_MESSAGES.profileTelegramGenerate]: 'Générer un code de liaison',
+  [UI_MESSAGES.profileTelegramGenerating]: 'Génération en cours…',
+  [UI_MESSAGES.profileTelegramRevoke]: 'Révoquer la liaison Telegram',
+  [UI_MESSAGES.profileTelegramRevoking]: 'Révocation en cours…',
+  [UI_MESSAGES.profileTelegramCodeLabel]: 'Code de liaison',
+  [UI_MESSAGES.profileTelegramCommandLabel]: 'Commande à envoyer sur Telegram',
+  [UI_MESSAGES.profileTelegramExpiresLabel]: 'Expire le',
+  [UI_MESSAGES.profileTelegramRevokedSuccess]: 'Votre liaison Telegram a été révoquée.',
+  [UI_MESSAGES.profileTelegramError]:
+    'Impossible de mettre à jour la liaison Telegram. Réessayez.',
 };
 
 export function uiMessage(key: string): string { return FRENCH_MESSAGES[key] ?? key; }

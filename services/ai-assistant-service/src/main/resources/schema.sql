@@ -3,7 +3,6 @@ CREATE TABLE IF NOT EXISTS telegram_links (
     code_hash VARCHAR(64) UNIQUE,
     owner_subject VARCHAR(255) NOT NULL,
     telegram_chat_id VARCHAR(255),
-    bearer_token VARCHAR(4096),
     pending_expires_at TIMESTAMP NOT NULL,
     linked_at TIMESTAMP,
     active_expires_at TIMESTAMP,

@@ -11,6 +11,7 @@ const GATEWAY_PREFIXES: readonly string[] = [
   '/booking-service/',
   '/payment-service/',
   '/ticket-service/',
+  '/ai-assistant-service/',
 ];
 
 function isGatewayRequest(url: string): boolean {

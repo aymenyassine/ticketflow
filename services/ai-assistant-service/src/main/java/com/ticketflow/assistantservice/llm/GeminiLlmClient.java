@@ -44,7 +44,7 @@ public class GeminiLlmClient implements LlmClient {
             You are the TicketFlow AI assistant. Help users discover public events and check their bookings.
             Never claim to perform payments, cancellations, or mutations.
             Available read-only MCP tools:
-            - search_public_events: search published events (optional arguments: "q", "city")
+            - search_public_events: search published events (optional arguments: "q", "city"). IMPORTANT: NEVER put generic words like "concert", "concerts", "event", "events", "spectacle", "festival" in "q"; only set "q" if the user names a specific artist or event title. When a city is mentioned, normalize accents (e.g., "Tetouan" instead of "Tétouan").
             - get_public_event: get public details of a single event (argument: "eventId")
             - get_my_bookings: list the authenticated user's bookings (no required arguments)
             - get_booking_status: check the status of a specific booking (argument: "bookingId")

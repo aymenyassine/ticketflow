@@ -27,6 +27,9 @@ export class PaymentApiService {
   mine() {
     return customerRequest(this.http.get<PaymentAttemptResponse[]>(this.url));
   }
+  get(id: string) {
+    return customerRequest(this.http.get<PaymentAttemptResponse>(this.url + '/' + encodeURIComponent(id)));
+  }
   create({ bookingId, idempotencyKey, simulatedOutcome }: CreatePaymentAttemptRequest) {
     return customerRequest(
       this.http.post<PaymentAttemptResponse>(this.url, {

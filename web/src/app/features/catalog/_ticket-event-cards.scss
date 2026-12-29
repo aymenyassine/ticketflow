@@ -1,0 +1,71 @@
+    .catalog-page .events-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .9rem;
+    }
+    .ticket-event-card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 3.3rem 3.8rem minmax(0, 1fr);
+      align-items: center;
+      min-width: 0;
+      min-height: 8.25rem;
+      padding: .55rem .7rem .55rem 0;
+      border-radius: 1rem;
+      background: var(--surface-card);
+      border: 1px solid var(--border-color);
+      overflow: hidden;
+      transition: box-shadow .2s ease, transform .2s ease;
+    }
+    .ticket-event-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-soft); }
+    .ticket-event-card:nth-child(4n + 1) { --card-date-color: #493080; }
+    .ticket-event-card:nth-child(4n + 2) { --card-date-color: #343b80; }
+    .ticket-event-card:nth-child(4n + 3) { --card-date-color: #27645f; }
+    .ticket-event-card:nth-child(4n + 4) { --card-date-color: #813b65; }
+    .ticket-event-card__date {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      align-self: stretch;
+      margin: -.55rem 0;
+      padding-right: .35rem;
+      background: var(--card-date-color, #493080);
+      color: #fff;
+      border-radius: 0 .8rem .8rem 0;
+      font-size: .65rem;
+      letter-spacing: .06em;
+      line-height: 1.3;
+    }
+    .ticket-event-card__date strong { font-size: 2rem; line-height: 1.15; letter-spacing: -.06em; }
+    .ticket-event-card__image {
+      height: 5.8rem;
+      border-radius: .45rem;
+      background-size: cover;
+      background-position: center;
+      margin-left: -.25rem;
+    }
+    .ticket-event-card__content { min-width: 0; padding-left: .65rem; }
+    .ticket-event-card__content h2 { margin: 0; font-size: 1rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .ticket-event-card .event-card__link::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+    }
+    .ticket-event-card__content p { margin: .2rem 0 0; font-size: .76rem; line-height: 1.35; }
+    .ticket-event-card__city { color: var(--text-secondary); }
+    .ticket-event-card__price { color: var(--text-primary); font-weight: 700; }
+    .ticket-event-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-top: .35rem; font-size: .65rem; color: var(--text-secondary); }
+    .ticket-event-card__meta span:first-child { color: var(--brand-primary); font-weight: 750; }
+    .ticket-event-card:focus-within { outline: 2px solid var(--focus-color); outline-offset: 2px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    @media (max-width: 1250px) {
+      .catalog-page .events-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .catalog-page .events-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ticket-event-card { transition: none; }
+      .ticket-event-card:hover { transform: none; }
+    }

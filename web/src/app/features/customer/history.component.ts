@@ -68,6 +68,7 @@ export const bookingLabels: Record<BookingStatus, string> = {
           title="Aucune réservation"
           message="Choisissez un événement dans le catalogue."
         />
+        <a class="btn btn--primary" routerLink="/catalog">Découvrir les événements ↗</a>
       }
     }`,
 })

@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -17,7 +18,7 @@ const TELEGRAM_EXPIRY_FORMATTER = new Intl.DateTimeFormat('fr-FR', {
 });
 
 @Component({
-  imports: [CustomerStateComponent, ReactiveFormsModule, FormErrorComponent, StatusMessageComponent],
+  imports: [RouterLink, CustomerStateComponent, ReactiveFormsModule, FormErrorComponent, StatusMessageComponent],
   template: `<h2>{{ uiMessage('profile.title') }}</h2>
     @if (missing()) {
       <form [formGroup]="form" (ngSubmit)="create()">
@@ -64,6 +65,7 @@ const TELEGRAM_EXPIRY_FORMATTER = new Intl.DateTimeFormat('fr-FR', {
           <h3>{{ p.firstName }} {{ p.lastName }}</h3>
           <p>{{ p.email }}</p>
           <p>{{ p.phone }}</p>
+          <a class="btn btn--secondary" routerLink="/customer/settings">Modifier mon profil et mes préférences</a>
           <p>Compte {{ p.status === 'ACTIVE' ? 'actif' : 'fermé' }}</p>
         </article>
         <section class="card" aria-labelledby="telegram-link-heading">

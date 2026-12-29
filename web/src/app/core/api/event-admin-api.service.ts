@@ -32,6 +32,7 @@ export interface UpdateEventRequest extends CreateEventRequest {
 
 export interface AdminEventResponse extends EventResponse {
   readonly version: number;
+  readonly tiers: readonly (EventResponse['tiers'][number] & { readonly capacity?: number })[];
 }
 
 export interface VenueView {

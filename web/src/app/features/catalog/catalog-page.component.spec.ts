@@ -182,7 +182,7 @@ describe('CatalogPageComponent', () => {
       .flush(createPage({ content: [], totalElements: 0, totalPages: 0 }));
     harness.detectChanges();
 
-    expect(host.querySelector('h1')?.textContent?.trim()).toBe('Catalogue des événements');
+    expect(host.querySelector('h1')?.textContent?.trim()).toBe('La scène vous attend.');
     expect(host.querySelector('label[for="catalog-filter-q"]')?.textContent?.trim()).toBe(
       'Recherche',
     );

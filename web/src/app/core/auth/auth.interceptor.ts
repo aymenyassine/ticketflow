@@ -10,7 +10,9 @@ const GATEWAY_PREFIXES: readonly string[] = [
   '/customer-service/',
   '/booking-service/',
   '/payment-service/',
+  '/notification-service/',
   '/ticket-service/',
+  '/ai-assistant-service/',
 ];
 
 function isGatewayRequest(url: string): boolean {

@@ -35,11 +35,11 @@ const EXISTING_EVENT: AdminEventResponse = {
   title: 'Exposition Art',
   description: 'Exposition permanente',
   venue: 'Louvre',
-  startsAt: '2026-12-01T10:00:00Z',
+  startsAt: '2099-12-01T10:00:00Z',
   price: 25,
   capacity: 300,
   status: 'DRAFT',
-  createdAt: '2026-01-01T10:00:00Z',
+  createdAt: '2099-01-01T10:00:00Z',
   venueId: null,
   city: 'Paris',
   categoryId: null,
@@ -86,17 +86,18 @@ describe('EventEditorComponent', () => {
       title: 'Nouveau Concert',
       description: 'Soirée acoustique',
       venue: 'Salle Pleyel',
+      venueId: 'venue-1',
       capacity: 250,
       price: 35,
-      startsAt: '2026-12-15T20:00',
+      startsAt: '2099-12-15T20:00',
     });
     component.addTier({
       name: 'Fosse',
       price: 35,
       capacity: 200,
       maxPerOrder: 4,
-      salesStart: '2026-06-01T08:00',
-      salesEnd: '2026-12-15T19:00',
+      salesStart: '2099-06-01T08:00',
+      salesEnd: '2099-12-15T19:00',
     });
 
     component.onSubmit();
@@ -133,7 +134,10 @@ describe('EventEditorComponent', () => {
     const updateReq = httpMock.expectOne(`/event-service/api/v1/admin/events/${EXISTING_EVENT.id}`);
     expect(updateReq.request.method).toBe('PUT');
     expect(updateReq.request.body.version).toBe(3);
-    updateReq.flush({ detail: 'Optimistic lock conflict' }, { status: 409, statusText: 'Conflict' });
+    updateReq.flush(
+      { detail: 'Optimistic lock conflict' },
+      { status: 409, statusText: 'Conflict' },
+    );
     harness.detectChanges();
 
     const host = harness.routeNativeElement as HTMLElement;
@@ -191,5 +195,61 @@ describe('EventEditorComponent', () => {
 
     const statusBanner = host.querySelector('app-status-message [role="alert"]');
     expect(statusBanner?.textContent).toContain('Validation requise');
+  });
+
+  it('requires explicit capacities when the API omits them and prevents excessive totals', async () => {
+    const harness = await RouterTestingHarness.create();
+    const c = await harness.navigateByUrl(
+      '/admin/events/' + EXISTING_EVENT.id + '/edit',
+      EventEditorComponent,
+    );
+    httpMock.expectOne('/event-service/api/v1/admin/events/venues').flush([]);
+    httpMock.expectOne('/event-service/api/v1/admin/events/categories').flush([]);
+    httpMock.expectOne('/event-service/api/v1/admin/events/' + EXISTING_EVENT.id).flush({
+      ...EXISTING_EVENT,
+      venueId: 'venue-1',
+      tiers: [
+        {
+          id: 'tier',
+          name: 'VIP',
+          price: 50,
+          maxPerOrder: 2,
+          salesStart: '2099-01-01T00:00:00Z',
+          salesEnd: '2099-11-01T00:00:00Z',
+        },
+      ],
+    });
+    expect(c.tiersArray.at(0).controls.capacity.value).toBe(0);
+    expect(c.capacityWarning()).toBe(true);
+    c.onSubmit();
+    httpMock.expectNone((req) => req.method === 'PUT');
+    c.tiersArray.at(0).controls.capacity.setValue(301);
+    c.onSubmit();
+    expect(c.validationMessage()).toContain('somme des capacités');
+    httpMock.expectNone((req) => req.method === 'PUT');
+    c.tiersArray.at(0).controls.capacity.setValue(20);
+    c.onSubmit();
+    const update = httpMock.expectOne('/event-service/api/v1/admin/events/' + EXISTING_EVENT.id);
+    expect(update.request.body.tiers[0].capacity).toBe(20);
+    update.flush({}, { status: 409, statusText: 'Conflict' });
+  });
+
+  it('opens published events in read-only mode and never submits them', async () => {
+    const harness = await RouterTestingHarness.create();
+    const c = await harness.navigateByUrl(
+      '/admin/events/' + EXISTING_EVENT.id + '/edit',
+      EventEditorComponent,
+    );
+    httpMock.expectOne('/event-service/api/v1/admin/events/venues').flush([]);
+    httpMock.expectOne('/event-service/api/v1/admin/events/categories').flush([]);
+    httpMock
+      .expectOne('/event-service/api/v1/admin/events/' + EXISTING_EVENT.id)
+      .flush({ ...EXISTING_EVENT, status: 'PUBLISHED' });
+    expect(c.readOnly()).toBe(true);
+    expect(c.eventForm.disabled).toBe(true);
+    c.onSubmit();
+    c.addTier();
+    expect(c.tiersArray.length).toBe(0);
+    httpMock.expectNone((req) => req.method === 'PUT');
   });
 });

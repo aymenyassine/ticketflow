@@ -54,19 +54,19 @@ describe('organizerGuard and authInterceptor', () => {
     sessionStorage.clear();
   });
 
-  it('should redirect unauthenticated or CLIENT users to /catalog', () => {
+  it('should redirect unauthenticated or CLIENT users to login', () => {
     const anonResult = TestBed.runInInjectionContext(() =>
       organizerGuard({} as never, {} as never),
     );
     expect(anonResult instanceof UrlTree).toBe(true);
-    expect(router.serializeUrl(anonResult as UrlTree)).toBe('/catalog');
+    expect(router.serializeUrl(anonResult as UrlTree)).toContain('/login?returnTo=');
 
     authService.setToken(createUnsignedTestJwt(['CLIENT']));
     const clientResult = TestBed.runInInjectionContext(() =>
       organizerGuard({} as never, {} as never),
     );
     expect(clientResult instanceof UrlTree).toBe(true);
-    expect(router.serializeUrl(clientResult as UrlTree)).toBe('/catalog');
+    expect(router.serializeUrl(clientResult as UrlTree)).toContain('denied=true');
   });
 
   it('should allow ORGANISATEUR and ADMIN roles', () => {

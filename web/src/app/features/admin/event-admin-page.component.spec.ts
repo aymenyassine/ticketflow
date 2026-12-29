@@ -35,11 +35,11 @@ const DRAFT_EVENT: AdminEventResponse = {
   title: 'Concert Brouillon',
   description: 'Description',
   venue: 'Zénith',
-  startsAt: '2026-11-12T20:00:00Z',
+  startsAt: '2099-11-12T20:00:00Z',
   price: 40,
   capacity: 500,
   status: 'DRAFT',
-  createdAt: '2026-01-01T10:00:00Z',
+  createdAt: '2099-01-01T10:00:00Z',
   venueId: null,
   city: 'Paris',
   categoryId: null,
@@ -123,7 +123,10 @@ describe('EventAdminPageComponent', () => {
 
     httpMock
       .expectOne(`/event-service/api/v1/admin/events/${DRAFT_EVENT.id}/publish`)
-      .flush({ detail: 'Event must have future startsAt' }, { status: 409, statusText: 'Conflict' });
+      .flush(
+        { detail: 'Event must have future startsAt' },
+        { status: 409, statusText: 'Conflict' },
+      );
     harness.detectChanges();
 
     const alert = host.querySelector('[role="alert"]');
@@ -144,5 +147,21 @@ describe('EventAdminPageComponent', () => {
 
     expect(host.querySelector('h1')?.textContent?.trim()).toBe('Console Organisateur');
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Aucun événement géré');
+  });
+
+  it('explains incomplete catalogue publication and sends no publish request', async () => {
+    const harness = await RouterTestingHarness.create();
+    const c = await harness.navigateByUrl('/admin/events', EventAdminPageComponent);
+    const incomplete = { ...DRAFT_EVENT, categoryId: 'category' };
+    httpMock.expectOne('/event-service/api/v1/admin/events').flush([incomplete]);
+    harness.detectChanges();
+    const host = harness.routeNativeElement as HTMLElement;
+    expect(host.textContent).toContain('Sélectionnez un lieu référencé');
+    const button = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Publier',
+    );
+    expect(button?.disabled).toBe(true);
+    c.onPublish(incomplete);
+    httpMock.expectNone((req) => req.method === 'POST');
   });
 });

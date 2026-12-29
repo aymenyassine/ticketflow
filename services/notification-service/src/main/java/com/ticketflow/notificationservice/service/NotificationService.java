@@ -4,6 +4,8 @@ import com.ticketflow.kafka.exceptions.RetryableEventException;
 import com.ticketflow.kafka.model.DomainEvent;
 import com.ticketflow.notificationservice.channels.NotificationChannelAdapter;
 import com.ticketflow.notificationservice.client.CustomerRecipientFeignClient;
+import com.ticketflow.notificationservice.client.EventCatalogueFeignClient;
+import com.ticketflow.notificationservice.client.EventDetailsView;
 import com.ticketflow.notificationservice.client.RecipientView;
 import com.ticketflow.notificationservice.client.ServiceTokenProvider;
 import com.ticketflow.notificationservice.entities.AttemptResult;
@@ -13,18 +15,23 @@ import com.ticketflow.notificationservice.entities.NotificationPurpose;
 import com.ticketflow.notificationservice.entities.NotificationRequest;
 import com.ticketflow.notificationservice.entities.NotificationStatus;
 import com.ticketflow.notificationservice.exceptions.MissingRecipientException;
+import com.ticketflow.notificationservice.pdf.PdfDetails;
 import com.ticketflow.notificationservice.repos.DeliveryAttemptRepo;
 import com.ticketflow.notificationservice.repos.NotificationRepo;
 import feign.FeignException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,8 +47,10 @@ public class NotificationService {
     private final NotificationRepo notificationRepo;
     private final DeliveryAttemptRepo attemptRepo;
     private final CustomerRecipientFeignClient customerClient;
+    private final EventCatalogueFeignClient eventClient;
     private final ServiceTokenProvider tokenProvider;
     private final Map<NotificationChannel, NotificationChannelAdapter> adapters;
+    private final Map<UUID, PdfDetails> bookingDetailsCache = new ConcurrentHashMap<>();
     private final Counter sentCounter;
     private final Counter failureCounter;
 
@@ -52,9 +61,22 @@ public class NotificationService {
             ServiceTokenProvider tokenProvider,
             List<NotificationChannelAdapter> adapterList,
             MeterRegistry meterRegistry) {
+        this(notificationRepo, attemptRepo, customerClient, null, tokenProvider, adapterList, meterRegistry);
+    }
+
+    @Autowired
+    public NotificationService(
+            NotificationRepo notificationRepo,
+            DeliveryAttemptRepo attemptRepo,
+            CustomerRecipientFeignClient customerClient,
+            ObjectProvider<EventCatalogueFeignClient> eventClientProvider,
+            ServiceTokenProvider tokenProvider,
+            List<NotificationChannelAdapter> adapterList,
+            MeterRegistry meterRegistry) {
         this.notificationRepo = notificationRepo;
         this.attemptRepo = attemptRepo;
         this.customerClient = customerClient;
+        this.eventClient = eventClientProvider != null ? eventClientProvider.getIfAvailable() : null;
         this.tokenProvider = tokenProvider;
         this.adapters = new EnumMap<>(NotificationChannel.class);
         for (NotificationChannelAdapter adapter : adapterList) {
@@ -118,21 +140,24 @@ public class NotificationService {
         try {
             recipient = customerClient.notificationRecipient(
                     tokenProvider.bearerToken(), customerId, purpose, channel);
-        } catch (FeignException ex) {
-            if (ex.status() == 403 || ex.status() == 404) {
-                recordAttempt(request.getId(), attemptNo, AttemptResult.SKIPPED_OPT_OUT, "HTTP_" + ex.status(), now);
+        } catch (RuntimeException ex) {
+            FeignException feignEx = unwrapFeignException(ex);
+            if (feignEx != null && (feignEx.status() == 403 || feignEx.status() == 404)) {
+                recordAttempt(request.getId(), attemptNo, AttemptResult.SKIPPED_OPT_OUT, "HTTP_" + feignEx.status(), now);
                 request.markSkippedOptOut(now);
                 notificationRepo.save(request);
                 log.info("Notification skipped due to opt-out/not-found status={} eventId={} channel={}",
-                        ex.status(), event.eventId(), channel);
+                        feignEx.status(), event.eventId(), channel);
                 return;
             }
-            recordFailure(request, attemptNo, "FEIGN_" + ex.status(), now);
+            String code = feignEx != null ? "FEIGN_" + feignEx.status() : ex.getClass().getSimpleName();
+            recordFailure(request, attemptNo, code, now);
             throw new RetryableEventException("Transient error fetching recipient from customer-service", ex);
         }
 
         try {
-            adapter.send(request, recipient);
+            PdfDetails pdfDetails = resolvePdfDetails(event);
+            adapter.send(request, recipient, pdfDetails);
             recordAttempt(request.getId(), attemptNo, AttemptResult.SENT, null, now);
             request.markSent(now);
             notificationRepo.save(request);
@@ -142,6 +167,8 @@ public class NotificationService {
             log.warn("Missing recipient for eventId={} channel={} correlationId={}",
                     event.eventId(), channel, event.correlationId());
         } catch (RuntimeException ex) {
+            log.error("Channel delivery failed channel={} eventId={} error={}",
+                    channel, event.eventId(), ex.getMessage(), ex);
             recordFailure(request, attemptNo, ex.getClass().getSimpleName(), now);
             throw new RetryableEventException("Transient channel delivery failure", ex);
         }
@@ -242,5 +269,151 @@ public class NotificationService {
 
     private static String buildBody(DomainEvent<JsonNode> event) {
         return "Event " + event.eventType() + " (ref " + event.aggregateId() + ")";
+    }
+
+    private PdfDetails resolvePdfDetails(DomainEvent<JsonNode> event) {
+        JsonNode payload = event.payload();
+        UUID bookingId = readUuid(payload, "bookingId");
+        if (bookingId == null && event.eventType() != null && event.eventType().startsWith("Booking")) {
+            bookingId = event.aggregateId();
+        }
+        UUID ticketId = readUuid(payload, "ticketId");
+        if (ticketId == null && "TicketIssued".equals(event.eventType())) {
+            ticketId = event.aggregateId();
+        }
+        UUID eventId = readUuid(payload, "eventId");
+        String eventTitle = readText(payload, "eventTitle");
+        String venue = readText(payload, "venue");
+        String city = readText(payload, "city");
+        Instant startsAt = readInstant(payload, "startsAt");
+        Integer seatNo = readInt(payload, "seatNo");
+        Integer quantity = readInt(payload, "quantity");
+        String tierLabel = readText(payload, "tierLabel");
+        BigDecimal totalPrice = readDecimal(payload, "totalPrice");
+        if (totalPrice == null) {
+            totalPrice = readDecimal(payload, "amount");
+        }
+        String currency = readText(payload, "currency");
+
+        PdfDetails details = new PdfDetails(
+                bookingId,
+                ticketId,
+                eventId,
+                eventTitle,
+                venue,
+                city,
+                startsAt,
+                seatNo,
+                quantity,
+                tierLabel,
+                totalPrice,
+                currency);
+
+        if (bookingId != null) {
+            PdfDetails cached = bookingDetailsCache.get(bookingId);
+            if (cached != null) {
+                details = details.mergeWith(cached);
+            }
+        }
+
+        UUID lookupEventId = details.eventId();
+        boolean missingEventInfo = details.eventTitle() == null
+                || details.venue() == null
+                || details.city() == null
+                || details.startsAt() == null;
+        if (lookupEventId != null && eventClient != null && missingEventInfo) {
+            try {
+                EventDetailsView eventView = eventClient.getEvent(lookupEventId);
+                if (eventView != null) {
+                    details = details.mergeWith(new PdfDetails(
+                            null,
+                            null,
+                            eventView.id(),
+                            eventView.title(),
+                            eventView.venue(),
+                            eventView.city(),
+                            eventView.startsAt(),
+                            null,
+                            null,
+                            null,
+                            null,
+                            null));
+                }
+            } catch (Exception ex) {
+                log.warn("Unable to enrich PDF with event details for eventId={}: {}", lookupEventId, ex.getMessage());
+            }
+        }
+
+        if (bookingId != null) {
+            bookingDetailsCache.put(bookingId, details);
+        }
+        return details;
+    }
+
+    private static String readText(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        String val = node.get(field).asText(null);
+        return (val == null || val.isBlank()) ? null : val;
+    }
+
+    private static UUID readUuid(JsonNode node, String field) {
+        return parseUuid(readText(node, field));
+    }
+
+    private static UUID parseUuid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static Integer readInt(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode child = node.get(field);
+        return child.canConvertToInt() ? child.asInt() : null;
+    }
+
+    private static BigDecimal readDecimal(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode child = node.get(field);
+        if (child.isNumber()) {
+            return child.decimalValue();
+        }
+        try {
+            return new BigDecimal(child.asText());
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static Instant readInstant(JsonNode node, String field) {
+        String raw = readText(node, field);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(raw);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static FeignException unwrapFeignException(Throwable ex) {
+        for (Throwable cur = ex; cur != null; cur = cur.getCause()) {
+            if (cur instanceof FeignException feign) {
+                return feign;
+            }
+        }
+        return null;
     }
 }

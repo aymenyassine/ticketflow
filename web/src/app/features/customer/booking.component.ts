@@ -16,7 +16,13 @@ import { StatusMessageComponent } from '../../shared/status-message/status-messa
 import { uiMessage } from '../../shared/i18n/messages';
 
 @Component({
-  imports: [FormsModule, RouterLink, CustomerStateComponent, FormErrorComponent, StatusMessageComponent],
+  imports: [
+    FormsModule,
+    RouterLink,
+    CustomerStateComponent,
+    FormErrorComponent,
+    StatusMessageComponent,
+  ],
   template: `<h2>Réserver</h2>
     <app-customer-state [source]="data" />
     @if (data.error()) {
@@ -36,35 +42,45 @@ import { uiMessage } from '../../shared/i18n/messages';
         @let choice = selected();
         <form #reservation="ngForm" (ngSubmit)="submit()">
           @if (event.tiers.length) {
-              <label for="booking-tier">Tarif</label><select id="booking-tier"
-                name="tier"
-                required
-                [ngModel]="choice?.id"
-                (ngModelChange)="selection.set($event)"
-                [disabled]="busy()"
-              >
-                @for (item of event.tiers; track item.id) {
-                  <option [value]="item.id" [disabled]="!open(item)">
-                    {{ item.name }} · {{ price(item.price) }} ·
-                    {{ availability(item.availability).label }}
-                  </option>
-                }
-              </select>
+            <label for="booking-tier">Tarif</label
+            ><select
+              id="booking-tier"
+              name="tier"
+              required
+              [ngModel]="choice?.id"
+              (ngModelChange)="selection.set($event)"
+              [disabled]="busy()"
+            >
+              @for (item of event.tiers; track item.id) {
+                <option [value]="item.id" [disabled]="!open(item)">
+                  {{ item.name }} · {{ price(item.price) }} ·
+                  {{ availability(item.availability).label }}
+                </option>
+              }
+            </select>
           } @else {
             <p>Tarif unique · {{ price(event.price) }}</p>
           }
+          @if ((event.tiers.length || tier()) && !choice) {
+            <p role="alert">
+              Le tarif demandé est indisponible. Choisissez un tarif dans la liste ou revenez à la
+              fiche de l’événement.
+            </p>
+          }
           @if (choice || !event.tiers.length) {
-              <label for="booking-quantity">Quantité (1 à {{ limit(choice) }})</label><input id="booking-quantity"
-                type="number"
-                name="quantity"
-                min="1"
-                [max]="limit(choice)"
-                step="1"
-                required
-                [(ngModel)]="quantity"
-                [disabled]="busy()"
-                [attr.aria-invalid]="!valid(choice)"
-                [attr.aria-describedby]="'booking-quantity-error'"
+            <label for="booking-quantity">Quantité (1 à {{ limit(choice) }})</label
+            ><input
+              id="booking-quantity"
+              type="number"
+              name="quantity"
+              min="1"
+              [max]="limit(choice)"
+              step="1"
+              required
+              [(ngModel)]="quantity"
+              [disabled]="busy()"
+              [attr.aria-invalid]="!valid(choice)"
+              [attr.aria-describedby]="'booking-quantity-error'"
             />
             <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
             @if (valid(choice)) {
@@ -82,7 +98,11 @@ import { uiMessage } from '../../shared/i18n/messages';
             </button>
           }
           @if (error()) {
-            <app-status-message mode="error" [title]="uiMessage('booking.error')" [message]="error()" />
+            <app-status-message
+              mode="error"
+              [title]="uiMessage('booking.error')"
+              [message]="error()"
+            />
             <a routerLink="/customer/history">Vérifier mes réservations</a>
           }
         </form>
@@ -114,19 +134,18 @@ export class BookingComponent {
   canRequestBooking = canRequestBooking;
   selected(): EventTierResponse | undefined {
     const tiers = this.data.value()?.event.tiers ?? [];
-    return (
-      tiers.find((t) => t.id === (this.selection() || this.tier())) ??
-      tiers.find((t) => this.open(t)) ??
-      tiers[0]
-    );
+    const requested = this.selection() || this.tier();
+    return requested
+      ? tiers.find((t) => t.id === requested)
+      : (tiers.find((t) => this.open(t)) ?? tiers[0]);
   }
   open(t?: EventTierResponse) {
-    if (!t) return this.data.value()?.event.tiers.length === 0;
+    if (!t) return this.data.value()?.event.tiers.length === 0 && !this.tier() && !this.selection();
     const now = Date.now();
     return (
       t.availability !== 'SOLD_OUT' &&
       (!t.salesStart || Date.parse(t.salesStart) <= now) &&
-      (!t.salesEnd || Date.parse(t.salesEnd) >= now)
+      (!t.salesEnd || Date.parse(t.salesEnd) > now)
     );
   }
   limit(t?: EventTierResponse) {
@@ -153,6 +172,10 @@ export class BookingComponent {
     if (this.busy() || !this.data.hasValue()) return;
     const { event, profile } = this.data.value();
     const tier = this.selected();
+    if ((event.tiers.length > 0 && !tier) || (this.tier() && !tier)) {
+      this.error.set('Ce tarif n’est plus disponible. Sélectionnez un tarif de cet événement.');
+      return;
+    }
     if (!canRequestBooking(event) || profile.status !== 'ACTIVE' || !this.valid(tier)) return;
     const operation = this.keys.begin('booking', event.id, tier?.id ?? '', this.quantity);
     this.busy.set(true);
@@ -167,8 +190,17 @@ export class BookingComponent {
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (b) => {
+          if (!b?.id) {
+            this.error.set('Réponse de réservation invalide. Vérifiez votre historique.');
+            this.busy.set(false);
+            return;
+          }
           operation.complete();
-          void this.router.navigate(['/customer/payment', b.id]);
+          void this.router.navigate(['/customer/payment', b.id]).then((ok) => {
+            if (!ok) {
+              this.busy.set(false);
+            }
+          });
         },
         error: (e) => {
           this.error.set(customerError(e));

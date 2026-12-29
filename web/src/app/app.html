@@ -3,12 +3,11 @@
   <header class="app-header">
     <div class="app-header__inner">
       <a routerLink="/catalog" class="brand" aria-label="TicketFlow accueil catalogue">
-        <span class="brand__mark" aria-hidden="true">TF</span>
-        <span class="brand__name">{{ title() }}</span>
+        <img class="brand__logo" src="/ticketflow-logo.png" alt="" width="210" height="70">
       </a>
 
       <nav class="app-nav" aria-label="Navigation principale">
-        <a routerLink="/catalog" class="app-nav__link">Catalogue</a>
+        <a routerLink="/catalog" routerLinkActive="is-active" class="app-nav__link">Catalogue</a>
         @if (!auth.isAuthenticated() || auth.hasAnyRole(['CLIENT'])) {
           <a routerLink="/customer" class="app-nav__link">Mon espace</a>
         }
@@ -17,9 +16,12 @@
           <a routerLink="/admin/reports" class="app-nav__link">{{ uiMessage('nav.reports') }}</a>
         }
         @if (auth.isAuthenticated()) {
-          <span class="app-nav__session">Connecté</span>
+          <button type="button" class="app-nav__session app-nav__logout" (click)="logout()">
+            Connecté · Déconnexion
+          </button>
         } @else {
-          <span class="app-nav__session">Visiteur</span>
+          <a routerLink="/login" [queryParams]="{ register: 'true' }" class="app-nav__link">Créer un compte</a>
+          <a routerLink="/login" class="btn btn--primary">Se connecter</a>
         }
       </nav>
     </div>

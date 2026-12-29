@@ -16,6 +16,6 @@ public record EventView(UUID id, String title, Instant startsAt, BigDecimal pric
         this(id, title, startsAt, price, capacity, status, List.of());
     }
 
-    public record TierView(UUID id, String name, BigDecimal price, int capacity, int maxPerOrder,
+    public record TierView(UUID id, String name, BigDecimal price, Integer capacity, int maxPerOrder,
             Instant salesStart, Instant salesEnd) {}
 }

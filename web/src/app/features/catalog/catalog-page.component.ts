@@ -86,14 +86,32 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     <div class="catalog-page">
       <header class="catalog-header">
         <div>
-          <h1 class="catalog-title">{{ uiMessage(messages.catalogTitle) }}</h1>
+          <span class="catalog-eyebrow">TICKETFLOW · LIVE</span>
+          <h1 class="catalog-title">La scène vous attend.</h1>
           <p class="catalog-subtitle">
             {{ uiMessage(messages.catalogSubtitle) }}
           </p>
         </div>
+        <a class="hero-explore" href="#catalog-search">Explorer le programme <span aria-hidden="true">↗</span></a>
       </header>
 
-      <section class="filters-panel" [attr.aria-label]="uiMessage(messages.catalogFiltersAria)">
+      <section id="catalog-search" class="catalog-search" [attr.aria-label]="uiMessage(messages.catalogFiltersAria)">
+        <details class="catalog-filters">
+          <summary class="catalog-filters__toggle">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M3 6h18M6 12h12M9 18h6"/>
+            </svg>
+            Filtrer les événements
+            <span class="catalog-filters__chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="filters-panel">
+        <div class="filters-panel__heading">
+          <div>
+            <span class="filters-panel__eyebrow">DÉCOUVRIR</span>
+            <h2>Rechercher un événement</h2>
+          </div>
+          <span class="filters-panel__hint">Affinez votre recherche en quelques secondes</span>
+        </div>
         <form [formGroup]="filterForm" (ngSubmit)="onApplyFilters()" class="filters-form">
           <div class="filters-grid">
             <div class="field">
@@ -111,6 +129,10 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
               <label for="catalog-filter-city">{{ uiMessage(messages.catalogFilterCity) }}</label>
               <input id="catalog-filter-city" type="text" formControlName="city" placeholder="Paris, Lyon..." maxlength="200" />
             </div>
+          </div>
+          <details class="advanced-filters" [open]="hasAdvancedFilters()">
+            <summary>Filtres avancés</summary>
+            <div class="filters-grid">
 
             <div class="field">
               <label for="catalog-filter-category">{{ uiMessage(messages.catalogFilterCategory) }}</label>
@@ -163,6 +185,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
               </select>
             </div>
           </div>
+          </details>
 
           <div class="filters-actions">
             <button type="submit" class="btn btn--primary">{{ uiMessage(messages.catalogActionSearch) }}</button>
@@ -171,6 +194,8 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
             </button>
           </div>
         </form>
+          </div>
+        </details>
       </section>
 
       @if (loading()) {
@@ -198,54 +223,34 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
           (retry)="onResetFilters()"
         />
       } @else {
-        <section [attr.aria-label]="uiMessage(messages.catalogResultsAria)" class="results-section">
+        <section id="event-results" [attr.aria-label]="uiMessage(messages.catalogResultsAria)" class="results-section">
           <div class="results-meta">
-            <span>{{ totalElements() }} événement(s)</span>
+            <div><span class="results-kicker">LE PROGRAMME</span><h2>Événements à découvrir <small>{{ totalElements() }} événement(s)</small></h2></div>
             <span>Page {{ displayPage() }} / {{ displayTotalPages() }}</span>
           </div>
 
           <div class="events-grid">
             @for (event of events(); track event.id) {
               @let availability = availabilityDisplay(event.availability);
-              <article class="event-card">
-                <div class="event-card__top">
-                  <span class="event-card__category">
-                    {{ event.categoryName || uiMessage(messages.catalogCardNoCategory) }}
-                  </span>
-                  <span [class]="availability.badgeClass">
-                    {{ availability.label }}
-                  </span>
+              <article class="ticket-event-card">
+                @let date = cardDate(event.startsAt);
+                <div class="ticket-event-card__date" [attr.title]="formatDate(event.startsAt)" aria-hidden="true">
+                  <span>{{ date.month }}</span>
+                  <strong>{{ date.day }}</strong>
+                  <span>{{ date.weekday }}</span>
                 </div>
-
-                <h2 class="event-card__title">
-                  <a [routerLink]="['/events', event.id]" class="event-card__link">
-                    {{ event.title }}
-                  </a>
-                </h2>
-
-                <dl class="event-card__details">
-                  <div>
-                    <dt>{{ uiMessage(messages.catalogFilterCity) }}</dt>
-                    <dd>{{ event.city || uiMessage(messages.catalogCardCityFallback) }}</dd>
+                <div class="ticket-event-card__image" [style.background-image]="coverFor(event.title)" aria-hidden="true"></div>
+                <div class="ticket-event-card__content">
+                  <h2>
+                    <a [routerLink]="['/events', event.id]" class="event-card__link">{{ event.title }}</a>
+                  </h2>
+                  <p class="ticket-event-card__city">{{ event.city || uiMessage(messages.catalogCardCityFallback) }}</p>
+                  <p class="ticket-event-card__price">Dès {{ formatPrice(event.startingPrice) }}</p>
+                  <div class="ticket-event-card__meta">
+                    <span>{{ availability.label }}</span>
+                    <span [attr.title]="event.categoryName || uiMessage(messages.catalogCardNoCategory)">v{{ event.catalogVersion }}</span>
                   </div>
-                  <div>
-                    <dt>{{ uiMessage(messages.organizerTableDate) }}</dt>
-                    <dd>{{ formatDate(event.startsAt) }}</dd>
-                  </div>
-                  <div>
-                    <dt>À partir de</dt>
-                    <dd class="event-card__price">{{ formatPrice(event.startingPrice) }}</dd>
-                  </div>
-                  <div>
-                    <dt>Version catalogue</dt>
-                    <dd>v{{ event.catalogVersion }}</dd>
-                  </div>
-                </dl>
-
-                <div class="event-card__footer">
-                  <a [routerLink]="['/events', event.id]" class="btn btn--secondary btn--sm">
-                    {{ uiMessage(messages.catalogCardView) }}
-                  </a>
+                  <span class="visually-hidden">{{ formatDate(event.startsAt) }} · {{ event.categoryName || uiMessage(messages.catalogCardNoCategory) }}</span>
                 </div>
               </article>
             }
@@ -279,7 +284,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
   styles: `
     .catalog-page {
       display: grid;
-      gap: 1.5rem;
+      gap: 1.35rem;
     }
 
     .catalog-page > * {
@@ -288,9 +293,43 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
     .catalog-title {
       margin: 0 0 0.25rem;
-      font-size: clamp(1.5rem, 2.5vw, 2rem);
+      font-size: clamp(2.2rem, 5vw, 4.5rem);
+      line-height: .98;
+      max-width: 12ch;
       color: var(--text-primary, #0f172a);
     }
+
+    .catalog-header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 1.5rem;
+      padding: 1.25rem 0 .8rem;
+    }
+
+    .catalog-eyebrow,
+    .filters-panel__eyebrow {
+      display: block;
+      margin-bottom: .75rem;
+      color: var(--brand-accent-dark, #8f3f2c);
+      font-size: .68rem;
+      font-weight: 850;
+      letter-spacing: .16em;
+    }
+
+    .catalog-header__pulse {
+      display: grid;
+      gap: .1rem;
+      min-width: 12rem;
+      padding: 1rem 1.2rem;
+      border-radius: .9rem;
+      background: var(--surface-dark, #050606);
+      color: var(--text-inverse, #fffdf9);
+      box-shadow: 0 14px 30px rgba(5, 6, 6, .14);
+    }
+
+    .catalog-header__pulse strong { font-size: 2.35rem; line-height: 1; color: var(--brand-accent, #efa646); }
+    .catalog-header__pulse span { color: #b8c1ba; font-size: .82rem; }
 
     .catalog-subtitle {
       margin: 0;
@@ -304,6 +343,20 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       padding: 1.25rem;
       min-width: 0;
     }
+
+    .filters-panel__heading {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: .15rem .1rem 1rem;
+      border-bottom: 1px solid var(--border-color, #d8dee9);
+      margin-bottom: 1rem;
+    }
+
+    .filters-panel__heading h2 { margin: 0; font-size: 1.35rem; color: var(--text-primary, #0f172a); }
+    .filters-panel__eyebrow { margin: 0 0 .3rem; }
+    .filters-panel__hint { color: var(--text-secondary, #475569); font-size: .82rem; }
 
     .filters-form {
       display: grid;
@@ -373,6 +426,16 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       border: 1px solid var(--border-color, #d8dee9);
       background: var(--surface-card, #ffffff);
       min-width: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .event-card::before {
+      content: '';
+      display: block;
+      height: .32rem;
+      margin: -1.25rem -1.25rem .25rem;
+      background: linear-gradient(90deg, var(--brand-accent-dark, #8f3f2c), var(--brand-accent, #efa646), var(--brand-primary, #384c42));
     }
 
     .event-card__top {
@@ -456,18 +519,104 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     }
 
     @media (max-width: 480px) {
+      .catalog-header { align-items: stretch; flex-direction: column; }
+      .catalog-title { font-size: 2.4rem; }
+      .filters-panel__heading { align-items: flex-start; flex-direction: column; }
       .filters-panel,
       .event-card {
         padding: 0.9rem;
       }
 
+      .event-card::before { margin: -.9rem -.9rem .25rem; }
+
       .event-card__details {
         grid-template-columns: 1fr;
       }
     }
+
+    .catalog-page { gap: 2rem; }
+    .catalog-page .catalog-header {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
+      min-height: clamp(22rem, 32vw, 31rem);
+      padding: clamp(1.6rem, 4.5vw, 4.5rem);
+      border-radius: 1.5rem;
+      background: linear-gradient(90deg, rgba(14,10,25,.94) 0%, rgba(20,12,36,.8) 34%, rgba(20,12,36,.18) 75%), url('/live-cover.png') center 48% / cover;
+      color: white;
+    }
+    .catalog-page .catalog-header > div { width: min(100%, 39rem); }
+    .catalog-page .catalog-title {
+      color: #fff;
+      max-width: 10ch;
+      font-size: clamp(3.1rem, 6vw, 6rem);
+      line-height: .94;
+      letter-spacing: -.065em;
+      margin: .8rem 0 1rem;
+    }
+    .catalog-page .catalog-eyebrow { color: #d3fa84; }
+    .catalog-page .catalog-subtitle { color: #e9e4f2; max-width: 30rem; font-size: 1.05rem; }
+    .hero-explore { display: inline-flex; align-items: center; gap: 1rem; }
+    .catalog-page .filters-panel { border-radius: 1.25rem; padding: 1.3rem 1.5rem; }
+    .filters-panel__heading { padding-bottom: .65rem; margin-bottom: .8rem; }
+    .filters-form > .filters-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .advanced-filters { color: var(--text-secondary); }
+    .advanced-filters summary { cursor: pointer; font-size: .9rem; font-weight: 650; width: fit-content; }
+    .advanced-filters .filters-grid { margin-top: .9rem; }
+    .filters-form { gap: .8rem; }
+    .catalog-page .event-card { padding: 0 0 1rem; gap: .7rem; border-radius: 1rem; }
+    .catalog-page .event-card::before { display: none; }
+    .event-card > :not(.event-art) { margin-left: 1rem; margin-right: 1rem; }
+    .catalog-page .event-art {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1.55;
+      margin: 0 0 .25rem;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+      border-radius: .95rem .95rem 0 0;
+    }
+    .event-art::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent,rgba(0,0,0,.64)); }
+    .event-art__date { z-index: 1; left: 1rem; right: auto; bottom: .8rem; font-size: .75rem; letter-spacing: 0; }
+    .event-card__details { gap: .65rem; }
+    .event-card__footer { padding-top: .4rem; }
+    @media (max-width: 640px) {
+      .catalog-page .catalog-header { min-height: 21rem; background-position: 60% center; }
+      .catalog-page .catalog-title { font-size: clamp(2.8rem, 11vw, 4rem); }
+      .filters-form > .filters-grid { grid-template-columns: 1fr; }
+    }
   `,
 })
 export class CatalogPageComponent {
+  coverFor(title: string): string {
+    const normalized = title.toLocaleLowerCase('fr');
+    const file = normalized.includes('jazz') ? 'cover-jazz.png'
+      : /danse|dance|ballet/.test(normalized) ? 'cover-dance.png'
+      : /rock|guitare/.test(normalized) ? 'cover-rock.png' : 'live-cover.png';
+    return `url('/${file}')`;
+  }
+
+  private readonly cardDateFormatter = new Intl.DateTimeFormat('fr-FR', {
+    month: 'short', day: '2-digit', weekday: 'short',
+  });
+
+  cardDate(value: string): { month: string; day: string; weekday: string } {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return { month: '—', day: '—', weekday: '—' };
+    const parts = this.cardDateFormatter.formatToParts(date);
+    const part = (type: Intl.DateTimeFormatPartTypes) =>
+      (parts.find(item => item.type === type)?.value ?? '—').replace(/\.$/, '').toLocaleUpperCase('fr');
+    return { month: part('month'), day: part('day'), weekday: part('weekday') };
+  }
+
+  hasAdvancedFilters(): boolean {
+    const value = this.filterForm.getRawValue();
+    return !!(value.category || value.from || value.to || value.minPrice !== null ||
+      value.maxPrice !== null || value.sort !== DEFAULT_SORT || value.size !== DEFAULT_SIZE);
+  }
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

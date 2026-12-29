@@ -304,6 +304,74 @@ import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
         padding: 1rem;
       }
     }
+
+    .detail-page { gap: 1rem; }
+    .event-detail {
+      padding: 0;
+      background: transparent;
+      border: 0;
+      gap: clamp(1.5rem, 3vw, 3rem);
+    }
+    .event-detail__header {
+      display: flex;
+      flex-direction: column;
+      justify-content: end;
+      min-height: clamp(18rem, 30vw, 30rem);
+      padding: clamp(1.5rem, 4.5vw, 5rem);
+      border-radius: 1.5rem;
+      background: linear-gradient(90deg, #14111ff5 0%, #211333d9 42%, #30185960 100%),
+        url('/live-cover.png') center / cover;
+      color: white;
+    }
+    .event-detail__meta { justify-content: start; }
+    .event-detail__category, .event-detail__version {
+      color: #d1f58a;
+      border: 1px solid #ffffff36;
+      background: #16122288;
+      border-radius: 2rem;
+      padding: .35rem .75rem;
+      font-size: .75rem;
+    }
+    .event-detail__title {
+      color: #fff;
+      font-size: clamp(2.4rem, 5.5vw, 5.5rem);
+      line-height: 1.02;
+      letter-spacing: -.045em;
+      overflow-wrap: anywhere;
+      max-width: 18ch;
+    }
+    .event-detail__description {
+      color: #f0eaf9;
+      max-width: 65ch;
+      font-size: clamp(1rem, 1.4vw, 1.2rem);
+      white-space: pre-line;
+    }
+    .fact-card {
+      background: linear-gradient(135deg, #fff, #eee9fa);
+      border-color: #ddd5ed;
+      border-radius: 1rem;
+      padding: 1.2rem;
+    }
+    .fact-card__price { color: #5030b5; font-size: 1.35rem; }
+    .tiers-section {
+      background: var(--surface-card, #fff);
+      border: 1px solid var(--border-color, #d8dee9);
+      border-radius: 1.25rem;
+      padding: clamp(1rem, 2.5vw, 2rem);
+    }
+    .tier-card {
+      background: linear-gradient(145deg, #fff, #f2edff);
+      border-radius: 1rem;
+      border-color: #ded4f1;
+      align-content: start;
+    }
+    .tier-card .btn { justify-self: start; }
+    @media (max-width: 600px) {
+      .event-detail { padding: 0; }
+      .event-detail__header { background-position: center, 65% center; min-height: 17rem; }
+      .event-detail__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+      .fact-card { padding: .8rem; overflow-wrap: anywhere; }
+    }
   `,
 })
 export class EventDetailComponent {

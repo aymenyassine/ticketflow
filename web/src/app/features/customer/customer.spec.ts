@@ -352,7 +352,6 @@ describe('TF-024', () => {
     expect(req.request.body).toEqual({
       bookingId: 'booking',
       idempotencyKey: expect.any(String),
-      simulatedOutcome: 'SUCCESS',
     });
     const paid = {
       id: 'pay',
@@ -387,10 +386,8 @@ describe('TF-024', () => {
   it('shows provider refusal, prevents another payment and stops on destruction', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const f = await payment();
-    f.componentInstance.outcome = 'FAIL';
     f.componentInstance.pay();
     const req = http.expectOne(payments);
-    expect(req.request.body.simulatedOutcome).toBe('FAIL');
     req.flush({ id: 'p', bookingId: 'booking', status: 'FAILED' });
     await render(f);
     snapshot();
@@ -424,7 +421,9 @@ describe('TF-024', () => {
   it('associates explicit labels on ProfileComponent and renders error via status-message', async () => {
     const f = TestBed.createComponent(ProfileComponent);
     await render(f);
-    http.expectOne(profile).flush({ detail: 'Not found' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne(profile)
+      .flush({ detail: 'Not found' }, { status: 404, statusText: 'Not Found' });
     await render(f);
 
     const el = f.nativeElement as HTMLElement;
@@ -441,14 +440,25 @@ describe('TF-024', () => {
     http.expectOne(profile).flush({ detail: 'Conflict' }, { status: 409, statusText: 'Conflict' });
     await render(f);
 
-    expect(el.querySelector('app-status-message [role="alert"]')?.textContent).toContain('Opération refusée');
+    expect(el.querySelector('app-status-message [role="alert"]')?.textContent).toContain(
+      'Opération refusée',
+    );
   });
   it('exposes aria-invalid, aria-describedby, and app-form-error on BookingComponent #booking-quantity', async () => {
     const f = TestBed.createComponent(BookingComponent);
     f.componentRef.setInput('id', event.id);
     await render(f);
     http.expectOne(`/event-service/api/v1/events/${event.id}`).flush(event);
-    http.expectOne(profile).flush({ id: 'c1', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: null, status: 'ACTIVE' });
+    http
+      .expectOne(profile)
+      .flush({
+        id: 'c1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        phone: null,
+        status: 'ACTIVE',
+      });
     await render(f);
 
     f.componentInstance.quantity = 0;
@@ -483,7 +493,9 @@ describe('TF-024', () => {
     const el = f.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Lier mon compte Telegram');
 
-    const generateBtn = el.querySelector<HTMLButtonElement>('[data-testid="telegram-generate-btn"]');
+    const generateBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="telegram-generate-btn"]',
+    );
     const revokeBtn = el.querySelector<HTMLButtonElement>('[data-testid="telegram-revoke-btn"]');
     expect(generateBtn).not.toBeNull();
     expect(revokeBtn).not.toBeNull();
@@ -495,6 +507,7 @@ describe('TF-024', () => {
 
     const linkReq = http.expectOne('/ai-assistant-service/api/v1/assistant/telegram/link');
     expect(linkReq.request.method).toBe('POST');
+    expect(linkReq.request.headers.get('Authorization')).toBe('Bearer ' + auth.token());
     linkReq.flush({ code: 'TG-123456', expiresAt: '2026-12-29T14:30:00Z' });
     await render(f);
 
@@ -507,6 +520,7 @@ describe('TF-024', () => {
     f.detectChanges();
     const revokeReq = http.expectOne('/ai-assistant-service/api/v1/assistant/telegram/link');
     expect(revokeReq.request.method).toBe('DELETE');
+    expect(revokeReq.request.headers.get('Authorization')).toBe('Bearer ' + auth.token());
     revokeReq.flush(null, { status: 204, statusText: 'No Content' });
     await render(f);
 
@@ -543,5 +557,33 @@ describe('TF-024', () => {
     expect(el.querySelector('app-status-message [role="alert"]')?.textContent).toContain(
       'Assistant indisponible',
     );
+  });
+
+  it('never silently replaces an unknown requested tier or sends a tierless booking', async () => {
+    const f = TestBed.createComponent(BookingComponent);
+    f.componentRef.setInput('id', 'event');
+    f.componentRef.setInput('tier', 'missing');
+    await render(f);
+    http.expectOne(eventUrl).flush(event);
+    http.expectOne(profile).flush({ id: 1, status: 'ACTIVE' });
+    await render(f);
+    expect(f.componentInstance.selected()).toBeUndefined();
+    f.componentInstance.submit();
+    http.expectNone(bookings);
+    expect(f.componentInstance.error()).toContain('tarif');
+  });
+
+  it('treats the exact end of sales as closed', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2098-12-01T12:00:00Z'));
+    const f = TestBed.createComponent(BookingComponent);
+    expect(
+      f.componentInstance.open({
+        ...event.tiers[0],
+        availability: 'AVAILABLE',
+        salesStart: null,
+        salesEnd: '2098-12-01T12:00:00Z',
+      }),
+    ).toBe(false);
   });
 });

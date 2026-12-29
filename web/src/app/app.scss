@@ -2,3 +2,15 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+.app-nav::before {
+  content: 'EVENT TICKETING PLATFORM';
+  color: #8f9c93;
+  font-size: .62rem;
+  letter-spacing: .12em;
+  margin-right: .35rem;
+}
+
+@media (max-width: 900px) {
+  .app-nav::before { display: none; }
+}

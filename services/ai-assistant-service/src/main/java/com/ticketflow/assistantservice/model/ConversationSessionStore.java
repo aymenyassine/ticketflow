@@ -74,6 +74,13 @@ public class ConversationSessionStore {
         }
     }
 
+    public void evictForOwner(String ownerSubject) {
+        if (ownerSubject == null || ownerSubject.isBlank()) {
+            return;
+        }
+        sessions.entrySet().removeIf(entry -> ownerSubject.equals(entry.getValue().getOwnerSubject()));
+    }
+
     /** Suppression périodique des sessions expirées. */
     @Scheduled(fixedDelayString = "${ticketflow.assistant.session.cleanup-ms:60000}")
     public void evictExpired() {

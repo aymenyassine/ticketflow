@@ -31,6 +31,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "spring.cloud.config.enabled=false",
                 "eureka.client.enabled=false",
+                "spring.datasource.url=jdbc:h2:mem:assistant-test;DB_CLOSE_DELAY=-1",
                 "ticketflow.assistant.telegram.webhook-secret=test-telegram-secret"
         })
 class AssistantControllerSecurityTest {
@@ -48,6 +50,7 @@ class AssistantControllerSecurityTest {
     private static RSAKey signingKey;
     private static String issuer;
     private static final AtomicReference<String> lastMcpAuthHeader = new AtomicReference<>();
+    private static final AtomicLong updateSequence = new AtomicLong(1000);
 
     @LocalServerPort
     int port;
@@ -180,11 +183,43 @@ class AssistantControllerSecurityTest {
         HttpResponse<String> resetRes = postWebhook(chatId, "/reset", "test-telegram-secret");
         assertThat(resetRes.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(resetRes.body()).get("reply").asText()).contains("réinitialisé");
+
+        HttpResponse<String> revokeRes = delete("/api/v1/assistant/telegram/link", clientToken);
+        assertThat(revokeRes.statusCode()).isEqualTo(204);
+        HttpResponse<String> afterRevoke = postWebhook(chatId, "Mes réservations ?", "test-telegram-secret");
+        assertThat(objectMapper.readTree(afterRevoke.body()).get("linked").asBoolean()).isFalse();
+        assertThat(objectMapper.readTree(afterRevoke.body()).get("reply").asText()).contains("/link");
+    }
+
+    @Test
+    void telegramWebhookRejectsVoiceExceedingDurationLimitCleanly() throws Exception {
+        long chatId = 1122334455L;
+        String payload = objectMapper.writeValueAsString(Map.of(
+                "update_id", updateSequence.incrementAndGet(),
+                "message", Map.of(
+                        "chat", Map.of("id", chatId),
+                        "voice", Map.of(
+                                "file_id", "voice-file-too-long",
+                                "duration", 61,
+                                "mime_type", "audio/ogg",
+                                "file_size", 102400))));
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/assistant/telegram/webhook"))
+                .header("Content-Type", "application/json")
+                .header("X-Telegram-Bot-Api-Secret-Token", "test-telegram-secret")
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+
+        HttpResponse<String> res = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode json = objectMapper.readTree(res.body());
+        assertThat(json.get("toolUsed").asBoolean()).isFalse();
+        assertThat(json.get("reply").asText()).contains("limite autorisée");
     }
 
     private HttpResponse<String> postWebhook(long chatId, String text, String secret) throws Exception {
         String payload = objectMapper.writeValueAsString(Map.of(
-                "update_id", 1001,
+                "update_id", updateSequence.incrementAndGet(),
                 "message", Map.of(
                         "chat", Map.of("id", chatId),
                         "text", text)));

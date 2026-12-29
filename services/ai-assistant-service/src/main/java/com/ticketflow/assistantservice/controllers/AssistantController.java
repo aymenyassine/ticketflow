@@ -7,6 +7,7 @@ import com.ticketflow.assistantservice.dto.TelegramUpdate;
 import com.ticketflow.assistantservice.dto.TelegramWebhookResponse;
 import com.ticketflow.assistantservice.service.AssistantService;
 import com.ticketflow.assistantservice.service.TelegramLinkService;
+import com.ticketflow.assistantservice.telegram.TelegramBotClient;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -26,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * TF-029 — Endpoints du dialogue assistant et intégration Telegram.
@@ -47,14 +49,31 @@ public class AssistantController {
     private final AssistantService assistantService;
     private final TelegramLinkService telegramLinkService;
     private final String telegramWebhookSecret;
+    private final TelegramBotClient telegramBotClient;
+    private final int maxVoiceDurationSeconds;
+    private final long maxVoiceBytes;
+    private final ConcurrentHashMap<Long, Long> processedUpdates = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RateWindow> webhookRate = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RateWindow> linkGenerationRate = new ConcurrentHashMap<>();
+    private static final int MAX_WEBHOOK_BYTES = 64 * 1024;
+    private static final int MAX_MESSAGE_LENGTH = 4096;
+    private static final int MAX_REQUESTS_PER_WINDOW = 30;
+    private static final int MAX_LINK_CODES_PER_WINDOW = 5;
+    private static final long RATE_WINDOW_MS = 60_000L;
 
     public AssistantController(
             AssistantService assistantService,
             TelegramLinkService telegramLinkService,
-            @Value("${ticketflow.assistant.telegram.webhook-secret:}") String telegramWebhookSecret) {
+            TelegramBotClient telegramBotClient,
+            @Value("${ticketflow.assistant.telegram.webhook-secret:}") String telegramWebhookSecret,
+            @Value("${ticketflow.assistant.telegram.max-voice-duration-seconds:60}") int maxVoiceDurationSeconds,
+            @Value("${ticketflow.assistant.telegram.max-voice-bytes:2097152}") long maxVoiceBytes) {
         this.assistantService = assistantService;
         this.telegramLinkService = telegramLinkService;
+        this.telegramBotClient = telegramBotClient;
         this.telegramWebhookSecret = telegramWebhookSecret;
+        this.maxVoiceDurationSeconds = maxVoiceDurationSeconds;
+        this.maxVoiceBytes = maxVoiceBytes;
     }
 
     /**
@@ -91,10 +110,21 @@ public class AssistantController {
      */
     @PostMapping("/telegram/link")
     public TelegramLinkResponse createTelegramLink(@AuthenticationPrincipal Jwt jwt) {
+        if (!allowedLinkGeneration(jwt.getSubject())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS, "Too many Telegram link code requests");
+        }
         String bearerToken = "Bearer " + jwt.getTokenValue();
         TelegramLinkService.LinkCodeResult result =
                 telegramLinkService.generateLinkCode(jwt.getSubject(), bearerToken);
         return new TelegramLinkResponse(result.code(), result.expiresAt());
+    }
+
+    @DeleteMapping("/telegram/link")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeTelegramLink(@AuthenticationPrincipal Jwt jwt) {
+        telegramLinkService.revokeByOwner(jwt.getSubject());
+        assistantService.evictSessionsForOwner(jwt.getSubject());
     }
 
     /**
@@ -104,40 +134,67 @@ public class AssistantController {
     public ResponseEntity<TelegramWebhookResponse> telegramWebhook(
             @RequestHeader(value = "X-Telegram-Bot-Api-Secret-Token", required = false) String secretToken,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationIdHeader,
+            @RequestHeader(value = "Content-Length", required = false) Long contentLength,
             @RequestBody(required = false) TelegramUpdate update) {
 
         if (!isValidWebhookSecret(secretToken)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+        if (contentLength != null && contentLength > MAX_WEBHOOK_BYTES) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+        }
+
         if (update == null || update.message() == null || update.message().chat() == null
-                || update.message().chat().id() == null || update.message().text() == null
-                || update.message().text().isBlank()) {
+                || update.updateId() == null || update.updateId() < 0
+                || update.message().chat().id() == null) {
+            return ResponseEntity.ok(new TelegramWebhookResponse(null, "", false, false, null));
+        }
+
+        String rawText = update.message().text();
+        TelegramUpdate.TelegramVoice voice = update.message().voice();
+        boolean hasText = rawText != null && !rawText.isBlank() && rawText.length() <= MAX_MESSAGE_LENGTH;
+        boolean hasVoice = voice != null && voice.fileId() != null && !voice.fileId().isBlank();
+
+        if (!hasText && !hasVoice) {
             return ResponseEntity.ok(new TelegramWebhookResponse(null, "", false, false, null));
         }
 
         String chatId = String.valueOf(update.message().chat().id());
-        String text = update.message().text().trim();
+        if (!allowedByRateLimit(chatId)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
+        }
+        if (processedUpdates.putIfAbsent(update.updateId(), System.currentTimeMillis()) != null) {
+            return ResponseEntity.ok(new TelegramWebhookResponse(chatId, "", false, false, null));
+        }
+
         String sessionId = TELEGRAM_SESSION_PREFIX + chatId;
 
-        if (text.startsWith("/link ") || text.startsWith("/start ")) {
-            String code = text.substring(text.indexOf(' ') + 1).trim();
-            Optional<TelegramLinkService.LinkedAccount> linked = telegramLinkService.completeLink(code, chatId);
-            if (linked.isPresent()) {
-                assistantService.evictSession(sessionId);
-                return ResponseEntity.ok(new TelegramWebhookResponse(
+        if (hasText) {
+            String text = rawText.trim();
+            if (text.startsWith("/link ") || text.startsWith("/start ")) {
+                String code = text.substring(text.indexOf(' ') + 1).trim();
+                Optional<TelegramLinkService.LinkedAccount> linked = telegramLinkService.completeLink(code, chatId);
+                if (linked.isPresent()) {
+                    assistantService.evictSession(sessionId);
+                    TelegramWebhookResponse response = new TelegramWebhookResponse(
+                            chatId,
+                            "Votre compte TicketFlow est maintenant lié à cette conversation Telegram.",
+                            true,
+                            false,
+                            null);
+                    telegramBotClient.sendMessage(chatId, response.reply());
+                    return ResponseEntity.ok(response);
+                }
+                TelegramWebhookResponse response = new TelegramWebhookResponse(
                         chatId,
-                        "Votre compte TicketFlow est maintenant lié à cette conversation Telegram.",
-                        true,
+                        "Code de liaison invalide ou expiré. Veuillez générer un nouveau code depuis votre espace TicketFlow.",
                         false,
-                        null));
+                        false,
+                        null);
+                telegramBotClient.sendMessage(chatId, response.reply());
+                return ResponseEntity.ok(response);
             }
-            return ResponseEntity.ok(new TelegramWebhookResponse(
-                    chatId,
-                    "Code de liaison invalide ou expiré. Veuillez générer un nouveau code depuis votre espace TicketFlow.",
-                    false,
-                    false,
-                    null));
         }
 
         Optional<TelegramLinkService.LinkedAccount> linkedAccount = telegramLinkService.getLinkedAccount(chatId);
@@ -145,34 +202,69 @@ public class AssistantController {
         String ownerSubject = isLinked ? linkedAccount.get().ownerSubject() : sessionId;
         String bearerToken = isLinked ? linkedAccount.get().bearerToken() : null;
 
-        if ("/reset".equalsIgnoreCase(text)) {
+        if (hasText && "/reset".equalsIgnoreCase(rawText.trim())) {
             assistantService.resetSession(sessionId, ownerSubject);
-            return ResponseEntity.ok(new TelegramWebhookResponse(
+            TelegramWebhookResponse response = new TelegramWebhookResponse(
                     chatId,
                     "Contexte de conversation réinitialisé.",
                     isLinked,
                     false,
-                    null));
+                    null);
+            telegramBotClient.sendMessage(chatId, response.reply());
+            return ResponseEntity.ok(response);
         }
 
         UUID correlationId = parseCorrelationId(correlationIdHeader);
-        AssistantResponse response = assistantService.chat(
-                new AssistantRequest(text, sessionId),
-                ownerSubject,
-                bearerToken,
-                correlationId);
+        AssistantResponse response;
+
+        if (!hasText && hasVoice) {
+            if ((voice.duration() != null && voice.duration() > maxVoiceDurationSeconds)
+                    || (voice.fileSize() != null && voice.fileSize() > maxVoiceBytes)) {
+                String limitMsg = String.format(
+                        "Le message vocal dépasse la limite autorisée (%ds / %d Mo max).",
+                        maxVoiceDurationSeconds,
+                        Math.max(1L, maxVoiceBytes / (1024L * 1024L)));
+                TelegramWebhookResponse limitResponse = new TelegramWebhookResponse(
+                        chatId, limitMsg, isLinked, false, null);
+                telegramBotClient.sendMessage(chatId, limitResponse.reply());
+                return ResponseEntity.ok(limitResponse);
+            }
+
+            Optional<byte[]> audioBytes = telegramBotClient.downloadVoice(voice.fileId(), maxVoiceBytes);
+            if (audioBytes.isEmpty()) {
+                TelegramWebhookResponse downloadErr = new TelegramWebhookResponse(
+                        chatId,
+                        "Impossible de récupérer le message vocal. Veuillez réessayer ou envoyer un message texte.",
+                        isLinked,
+                        false,
+                        null);
+                telegramBotClient.sendMessage(chatId, downloadErr.reply());
+                return ResponseEntity.ok(downloadErr);
+            }
+
+            response = assistantService.chatAudio(
+                    audioBytes.get(), voice.mimeType(), sessionId, ownerSubject, bearerToken, correlationId);
+        } else {
+            response = assistantService.chat(
+                    new AssistantRequest(rawText.trim(), sessionId),
+                    ownerSubject,
+                    bearerToken,
+                    correlationId);
+        }
 
         String reply = response.reply();
         if (!isLinked && !response.toolUsed() && IDENTITY_REQUIRED_MSG.equals(reply)) {
             reply = LINK_PROMPT_REPLY;
         }
 
-        return ResponseEntity.ok(new TelegramWebhookResponse(
+        TelegramWebhookResponse webhookResponse = new TelegramWebhookResponse(
                 chatId,
                 reply,
                 isLinked,
                 response.toolUsed(),
-                response.toolName()));
+                response.toolName());
+        telegramBotClient.sendMessage(chatId, webhookResponse.reply());
+        return ResponseEntity.ok(webhookResponse);
     }
 
     private boolean isValidWebhookSecret(String providedSecret) {
@@ -184,6 +276,36 @@ public class AssistantController {
                 providedSecret.getBytes(StandardCharsets.UTF_8));
     }
 
+    private boolean allowedByRateLimit(String chatId) {
+        long now = System.currentTimeMillis();
+        RateWindow current = webhookRate.compute(chatId, (key, previous) -> {
+            if (previous == null || now - previous.startedAt() >= RATE_WINDOW_MS) {
+                return new RateWindow(now, 1);
+            }
+            return new RateWindow(previous.startedAt(), previous.count() + 1);
+        });
+        return current.count() <= MAX_REQUESTS_PER_WINDOW;
+    }
+
+    private boolean allowedLinkGeneration(String ownerSubject) {
+        long now = System.currentTimeMillis();
+        RateWindow current = linkGenerationRate.compute(ownerSubject, (key, previous) -> {
+            if (previous == null || now - previous.startedAt() >= RATE_WINDOW_MS) {
+                return new RateWindow(now, 1);
+            }
+            return new RateWindow(previous.startedAt(), previous.count() + 1);
+        });
+        return current.count() <= MAX_LINK_CODES_PER_WINDOW;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000L)
+    void purgeWebhookState() {
+        long cutoff = System.currentTimeMillis() - RATE_WINDOW_MS * 2;
+        processedUpdates.entrySet().removeIf(entry -> entry.getValue() < cutoff);
+        webhookRate.entrySet().removeIf(entry -> entry.getValue().startedAt() < cutoff);
+        linkGenerationRate.entrySet().removeIf(entry -> entry.getValue().startedAt() < cutoff);
+    }
+
     private static UUID parseCorrelationId(String header) {
         if (header == null || header.isBlank()) return UUID.randomUUID();
         try {
@@ -192,4 +314,6 @@ public class AssistantController {
             return UUID.randomUUID();
         }
     }
+
+    private record RateWindow(long startedAt, int count) {}
 }

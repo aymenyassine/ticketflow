@@ -70,45 +70,25 @@ public class AssistantService {
             String bearerToken,
             UUID correlationId) {
 
-        // 1 — Récupérer ou créer la session TTL
         ConversationSession session = sessionStore.getOrCreate(request.sessionId(), ownerSubject);
-
-        // 2 — Appeler le LLM avec l'historique (sans données sensibles)
         LlmResponse llmResponse = callLlmWithFallback(session, request.message());
+        return processLlmResponse(session, request.message(), llmResponse, ownerSubject, bearerToken, correlationId);
+    }
 
-        // 3 — Si le LLM suggère un outil, appliquer la politique et appeler MCP
-        String finalReply;
-        boolean toolUsed = false;
-        String toolName  = null;
+    /**
+     * Traite un message vocal (audio) dans le contexte de la session de l'utilisateur.
+     */
+    public AssistantResponse chatAudio(
+            byte[] audioBytes,
+            String mimeType,
+            String sessionId,
+            String ownerSubject,
+            String bearerToken,
+            UUID correlationId) {
 
-        if (llmResponse.toolSuggested()) {
-            toolName = llmResponse.suggestedTool();
-            McpTool.ToolResult toolResult = mcpClient.invoke(
-                    new McpTool.ToolCall(toolName, Map.of(), bearerToken),
-                    ownerSubject,
-                    correlationId);
-
-            if (toolResult.success()) {
-                // Reformuler la réponse avec les données récupérées
-                finalReply = buildReplyWithToolData(llmResponse.text(), toolResult.data());
-                toolUsed = true;
-            } else {
-                // Outil refusé ou indisponible → réponse de repli
-                finalReply = toolResult.errorMessage() != null
-                        && toolResult.errorMessage().contains("not available")
-                        ? FALLBACK_MCP
-                        : toolResult.errorMessage();
-                toolName = null;
-            }
-        } else {
-            finalReply = llmResponse.text();
-        }
-
-        // 4 — Enregistrer le tour dans la session (contenu non sensible uniquement)
-        session.addTurn(ConversationTurn.user(request.message()));
-        session.addTurn(ConversationTurn.assistant(finalReply));
-
-        return AssistantResponse.of(session.getSessionId(), finalReply, toolUsed, toolName);
+        ConversationSession session = sessionStore.getOrCreate(sessionId, ownerSubject);
+        LlmResponse llmResponse = callLlmAudioWithFallback(session, audioBytes, mimeType);
+        return processLlmResponse(session, "[Message vocal]", llmResponse, ownerSubject, bearerToken, correlationId);
     }
 
     // =========================================================================
@@ -127,9 +107,56 @@ public class AssistantService {
         sessionStore.evict(sessionId);
     }
 
+    public void evictSessionsForOwner(String ownerSubject) {
+        sessionStore.evictForOwner(ownerSubject);
+    }
+
     // =========================================================================
     // Helpers privés
     // =========================================================================
+
+    private AssistantResponse processLlmResponse(
+            ConversationSession session,
+            String userTurnLabel,
+            LlmResponse llmResponse,
+            String ownerSubject,
+            String bearerToken,
+            UUID correlationId) {
+
+        String finalReply;
+        boolean toolUsed = false;
+        String toolName = null;
+
+        if (llmResponse.toolSuggested()) {
+            toolName = llmResponse.suggestedTool();
+            Map<String, Object> args = llmResponse.arguments() != null ? llmResponse.arguments() : Map.of();
+            McpTool.ToolResult toolResult = mcpClient.invoke(
+                    new McpTool.ToolCall(toolName, args, bearerToken),
+                    ownerSubject,
+                    correlationId);
+
+            if (toolResult.success()) {
+                String fallbackFormatted = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
+                String summarized = llmClient.summarizeToolResult(
+                        userTurnLabel, toolName, toolResult.data(), fallbackFormatted);
+                finalReply = (summarized != null && !summarized.isBlank()) ? summarized : fallbackFormatted;
+                toolUsed = true;
+            } else {
+                finalReply = toolResult.errorMessage() != null
+                        && toolResult.errorMessage().contains("not available")
+                        ? FALLBACK_MCP
+                        : toolResult.errorMessage();
+                toolName = null;
+            }
+        } else {
+            finalReply = llmResponse.text();
+        }
+
+        session.addTurn(ConversationTurn.user(userTurnLabel));
+        session.addTurn(ConversationTurn.assistant(finalReply));
+
+        return AssistantResponse.of(session.getSessionId(), finalReply, toolUsed, toolName);
+    }
 
     private LlmResponse callLlmWithFallback(ConversationSession session, String userInput) {
         try {
@@ -143,9 +170,137 @@ public class AssistantService {
         }
     }
 
-    private String buildReplyWithToolData(String llmText, Object toolData) {
+    private LlmResponse callLlmAudioWithFallback(
+            ConversationSession session, byte[] audioBytes, String mimeType) {
+        try {
+            return llmClient.completeAudio(audioBytes, mimeType);
+        } catch (Exception ex) {
+            log.error("LLM audio unavailable sessionId={} error={}", session.getSessionId(), ex.getMessage());
+            return LlmResponse.text(FALLBACK_LLM);
+        }
+    }
+
+    private String buildReplyWithToolData(String llmText, String toolName, Object toolData) {
         if (toolData == null) return llmText;
-        // Formater les données récupérées sous forme lisible
-        return llmText + "\n\nDonnées récupérées : " + toolData;
+        Object payload = unwrapPayload(toolData);
+
+        if ("search_public_events".equals(toolName) && isPagedOrList(payload)) {
+            List<?> rawItems = extractRawList(payload);
+            if (rawItems.isEmpty()) {
+                return llmText + "\n\nAucun événement disponible pour le moment.";
+            }
+            StringBuilder sb = new StringBuilder(llmText).append("\n");
+            for (Object item : rawItems) {
+                if (item instanceof Map<?, ?> ev) {
+                    sb.append("\n• ").append(str(ev.get("title"), "Événement"));
+                    Object city = ev.get("city");
+                    if (city != null && !String.valueOf(city).isBlank()) {
+                        sb.append(" — ").append(city);
+                    }
+                    Object startsAt = ev.get("startsAt");
+                    if (startsAt != null) {
+                        sb.append(" | ").append(formatDate(String.valueOf(startsAt)));
+                    }
+                    Object price = ev.get("startingPrice");
+                    if (price != null) {
+                        sb.append(" | ").append(price).append(" MAD");
+                    }
+                    Object avail = ev.get("availability");
+                    if (avail != null) {
+                        sb.append(" (").append(translateAvailability(String.valueOf(avail))).append(")");
+                    }
+                } else if (item != null) {
+                    sb.append("\n• ").append(item);
+                }
+            }
+            return sb.toString();
+        }
+
+        if ("get_my_bookings".equals(toolName) && isPagedOrList(payload)) {
+            List<?> rawItems = extractRawList(payload);
+            if (rawItems.isEmpty()) {
+                return llmText + "\n\nVous n'avez aucune réservation pour le moment.";
+            }
+            StringBuilder sb = new StringBuilder(llmText).append("\n");
+            for (Object item : rawItems) {
+                if (item instanceof Map<?, ?> b) {
+                    sb.append("\n• ").append(str(b.get("eventTitle"), "Réservation"));
+                    Object qty = b.get("quantity");
+                    if (qty != null) {
+                        sb.append(" — ").append(qty).append(" billet(s)");
+                    }
+                    Object total = b.get("totalPrice");
+                    if (total != null) {
+                        sb.append(" | ").append(total).append(" MAD");
+                    }
+                    Object status = b.get("status");
+                    if (status != null) {
+                        sb.append(" | ").append(status);
+                    }
+                } else if (item != null) {
+                    sb.append("\n• ").append(item);
+                }
+            }
+            return sb.toString();
+        }
+
+        if (payload instanceof Map<?, ?> map) {
+            if ("get_public_event".equals(toolName)) {
+                return String.format("%s%s — %s | %s MAD (%s)",
+                        str(map.get("title"), "Événement"),
+                        map.get("city") != null ? " (" + map.get("city") + ")" : "",
+                        map.get("startsAt") != null ? formatDate(String.valueOf(map.get("startsAt"))) : "",
+                        str(map.get("price"), "0"),
+                        str(map.get("status"), ""));
+            }
+            if ("get_booking_status".equals(toolName)) {
+                return String.format("Réservation %s : %s (%s billet(s), %s MAD)",
+                        str(map.get("status"), ""),
+                        str(map.get("eventTitle"), ""),
+                        str(map.get("quantity"), "1"),
+                        str(map.get("totalPrice"), "0"));
+            }
+        }
+
+        return llmText + "\n\n" + payload;
+    }
+
+    private static Object unwrapPayload(Object toolData) {
+        if (toolData instanceof Map<?, ?> m && m.containsKey("data")) {
+            return m.get("data");
+        }
+        return toolData;
+    }
+
+    private static boolean isPagedOrList(Object payload) {
+        return (payload instanceof Map<?, ?> m && m.get("content") instanceof List<?>)
+                || payload instanceof List<?>;
+    }
+
+    private static List<?> extractRawList(Object payload) {
+        if (payload instanceof Map<?, ?> m && m.get("content") instanceof List<?> list) {
+            return list;
+        }
+        if (payload instanceof List<?> list) {
+            return list;
+        }
+        return List.of();
+    }
+
+    private static String formatDate(String iso) {
+        return iso.length() >= 16 ? iso.substring(0, 10) + " " + iso.substring(11, 16) : iso;
+    }
+
+    private static String translateAvailability(String avail) {
+        return switch (avail) {
+            case "AVAILABLE" -> "Disponible";
+            case "LIMITED" -> "Places limitées";
+            case "SOLD_OUT" -> "Complet";
+            default -> avail;
+        };
+    }
+
+    private static String str(Object v, String fallback) {
+        return v == null ? fallback : String.valueOf(v);
     }
 }

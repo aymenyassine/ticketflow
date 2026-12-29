@@ -1,0 +1,291 @@
+{
+  "info": {
+    "name": "TicketFlow - TF-030 Telegram Assistant",
+    "description": "End-to-end Postman collection for TF-030 Telegram Bot & account linking: Keycloak client login, link code generation, webhook secret validation (401), unlinked public/personal queries, /link <code>, linked personal tool get_my_bookings, /reset, and link revocation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayUrl", "value": "http://localhost:8080" },
+    { "key": "keycloakUrl", "value": "http://localhost:8180" },
+    { "key": "clientId", "value": "ticketflow-web" },
+    { "key": "username", "value": "client@ticketflow.local" },
+    { "key": "password", "value": "client123" },
+    { "key": "telegramWebhookSecret", "value": "change-me-telegram-secret" },
+    { "key": "telegramChatId", "value": "987654321" },
+    { "key": "clientToken", "value": "" },
+    { "key": "telegramLinkCode", "value": "" },
+    { "key": "telegramUpdateId", "value": "1001" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const nextId = Date.now() + Math.floor(Math.random() * 1000);",
+          "pm.collectionVariables.set('telegramUpdateId', String(nextId));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Keycloak Client Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "grant_type", "value": "password", "type": "text" },
+            { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+            { "key": "username", "value": "{{username}}", "type": "text" },
+            { "key": "password", "value": "{{password}}", "type": "text" }
+          ]
+        },
+        "url": "{{keycloakUrl}}/realms/ticketflow/protocol/openid-connect/token"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Keycloak returns 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.access_token).to.be.a('string').and.not.empty;",
+              "pm.collectionVariables.set('clientToken', json.access_token);",
+              "pm.environment.set('clientToken', json.access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Generate Telegram Link Code",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/link"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Link code generated (200)', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.code).to.be.a('string').and.not.empty;",
+              "pm.expect(json.expiresAt).to.be.a('string').and.not.empty;",
+              "pm.collectionVariables.set('telegramLinkCode', json.code);",
+              "pm.environment.set('telegramLinkCode', json.code);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Webhook Invalid Secret (401)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "invalid-secret-token" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"Quels événements sont disponibles ?\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Invalid webhook secret returns 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Unlinked Webhook - Public Query Allowed",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "{{telegramWebhookSecret}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"Quels événements sont disponibles ?\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Public query returns 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.linked).to.eql(false);",
+              "pm.expect(json.toolUsed).to.eql(true);",
+              "pm.expect(json.toolName).to.eql('search_public_events');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Unlinked Webhook - Personal Query Denied",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "{{telegramWebhookSecret}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"Mes réservations ?\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Unlinked personal query returns 200 with link prompt', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.linked).to.eql(false);",
+              "pm.expect(json.toolUsed).to.eql(false);",
+              "pm.expect(json.reply).to.include('/link');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Webhook Link Account (/link <code>)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "{{telegramWebhookSecret}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"/link {{telegramLinkCode}}\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Link command returns 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.linked).to.eql(true);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Linked Webhook - Personal Tool (get_my_bookings)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "{{telegramWebhookSecret}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"Mes réservations ?\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Linked personal query returns 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.linked).to.eql(true);",
+              "pm.expect(json.toolUsed).to.eql(true);",
+              "pm.expect(json.toolName).to.eql('get_my_bookings');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Webhook Reset Session (/reset)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Telegram-Bot-Api-Secret-Token", "value": "{{telegramWebhookSecret}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"update_id\": {{telegramUpdateId}},\n  \"message\": {\n    \"chat\": { \"id\": {{telegramChatId}} },\n    \"text\": \"/reset\"\n  }\n}"
+        },
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/webhook"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Reset command returns 200', () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.expect(json.reply).to.include('réinitialisé');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Revoke Telegram Link",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{clientToken}}" }
+        ],
+        "url": "{{gatewayUrl}}/ai-assistant-service/api/v1/assistant/telegram/link"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Revoke link returns 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

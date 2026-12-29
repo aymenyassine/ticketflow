@@ -462,4 +462,86 @@ describe('TF-024', () => {
       'Saisissez un nombre entier entre 1 et',
     );
   });
+
+  it('generates and revokes a Telegram link code from ProfileComponent', async () => {
+    const f = TestBed.createComponent(ProfileComponent);
+    await render(f);
+    http.expectOne(profile).flush({
+      id: 1,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      phone: null,
+      displayName: null,
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T10:00:00Z',
+      closedAt: null,
+      anonymizedAt: null,
+    });
+    await render(f);
+
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Lier mon compte Telegram');
+
+    const generateBtn = el.querySelector<HTMLButtonElement>('[data-testid="telegram-generate-btn"]');
+    const revokeBtn = el.querySelector<HTMLButtonElement>('[data-testid="telegram-revoke-btn"]');
+    expect(generateBtn).not.toBeNull();
+    expect(revokeBtn).not.toBeNull();
+
+    generateBtn!.click();
+    f.detectChanges();
+    expect(generateBtn!.disabled).toBe(true);
+    expect(revokeBtn!.disabled).toBe(true);
+
+    const linkReq = http.expectOne('/ai-assistant-service/api/v1/assistant/telegram/link');
+    expect(linkReq.request.method).toBe('POST');
+    linkReq.flush({ code: 'TG-123456', expiresAt: '2026-12-29T14:30:00Z' });
+    await render(f);
+
+    const resultBox = el.querySelector('[data-testid="telegram-link-result"]');
+    expect(resultBox?.textContent).toContain('TG-123456');
+    expect(resultBox?.querySelector('code')?.textContent).toBe('/link TG-123456');
+    expect(resultBox?.textContent).toContain('Expire le');
+
+    revokeBtn!.click();
+    f.detectChanges();
+    const revokeReq = http.expectOne('/ai-assistant-service/api/v1/assistant/telegram/link');
+    expect(revokeReq.request.method).toBe('DELETE');
+    revokeReq.flush(null, { status: 204, statusText: 'No Content' });
+    await render(f);
+
+    expect(el.querySelector('[data-testid="telegram-link-result"]')).toBeNull();
+    expect(el.querySelector('app-status-message [role="status"]')?.textContent).toContain(
+      'Votre liaison Telegram a été révoquée.',
+    );
+  });
+
+  it('displays an error status message when Telegram link generation fails', async () => {
+    const f = TestBed.createComponent(ProfileComponent);
+    await render(f);
+    http.expectOne(profile).flush({
+      id: 1,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      phone: null,
+      displayName: null,
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T10:00:00Z',
+      closedAt: null,
+      anonymizedAt: null,
+    });
+    await render(f);
+
+    const el = f.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('[data-testid="telegram-generate-btn"]')!.click();
+    http
+      .expectOne('/ai-assistant-service/api/v1/assistant/telegram/link')
+      .flush({ detail: 'Assistant indisponible' }, { status: 503, statusText: 'Unavailable' });
+    await render(f);
+
+    expect(el.querySelector('app-status-message [role="alert"]')?.textContent).toContain(
+      'Assistant indisponible',
+    );
+  });
 });

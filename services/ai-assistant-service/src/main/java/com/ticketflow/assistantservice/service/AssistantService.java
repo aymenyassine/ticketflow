@@ -127,6 +127,10 @@ public class AssistantService {
         sessionStore.evict(sessionId);
     }
 
+    public void evictSessionsForOwner(String ownerSubject) {
+        sessionStore.evictForOwner(ownerSubject);
+    }
+
     // =========================================================================
     // Helpers privés
     // =========================================================================

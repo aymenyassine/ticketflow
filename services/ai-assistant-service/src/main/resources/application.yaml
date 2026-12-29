@@ -1,6 +1,14 @@
 spring:
   application:
     name: ai-assistant-service
+  datasource:
+    url: ${ASSISTANT_DB_URL:jdbc:h2:file:./data/ai-assistant;AUTO_SERVER=TRUE}
+    username: ${ASSISTANT_DB_USERNAME:sa}
+    password: ${ASSISTANT_DB_PASSWORD:}
+    driver-class-name: ${ASSISTANT_DB_DRIVER:org.h2.Driver}
+  sql:
+    init:
+      mode: always
   config:
     import: optional:configserver:http://localhost:8888
   cloud:
@@ -59,6 +67,12 @@ ticketflow:
       cleanup-ms: 60000
     # Telegram webhook & account linking
     telegram:
+      bot-token: ${TELEGRAM_BOT_TOKEN:}
+      send-replies: ${TELEGRAM_SEND_REPLIES:false}
+      api-base-url: ${TELEGRAM_API_BASE_URL:https://api.telegram.org}
+      connect-timeout-ms: ${TELEGRAM_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${TELEGRAM_READ_TIMEOUT_MS:5000}
       webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
       link-ttl-seconds: ${TELEGRAM_LINK_TTL_SECONDS:300}
+      active-link-ttl-seconds: ${TELEGRAM_ACTIVE_LINK_TTL_SECONDS:2592000}
       cleanup-ms: 60000

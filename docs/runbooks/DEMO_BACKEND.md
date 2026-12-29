@@ -36,7 +36,7 @@ Associer un utilisateur local CLIENT dans Keycloak, ouvrir le catalogue Angular,
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml ps
 .\infra\scripts\check-local.sh
-.\mvnw -pl services/booking-service -Dtest=FeignResilienceIT test
+.\mvnw -pl services/booking-service -Dit.test=BookingFeignSmokeIT,FeignResilienceIT verify
 .\mvnw -pl services/mcp-server -Dtest=McpReleaseSmokeTest,McpServerIntegrationTest test
 .\mvnw test
 ```
@@ -63,7 +63,7 @@ Un groupe absent ou sans partition assignée reste `NOT RUN`/`BLOCKED`, même si
 
 Le healthcheck Kafka et l'accès au broker sont PASS, mais aucune sortie de topic ni de groupe n'a été observée dans le conteneur isolé le 29 décembre 2026. La santé réelle des consommateurs reste donc `NOT RUN`.
 
-`McpReleaseSmokeTest` vérifie allowlist, schémas et refus d'outil inconnu ; `McpServerIntegrationTest` vérifie HTTP, disponibilité, JWT/rôles/scopes, délégation, erreurs downstream, timeout, circuit breaker, audit et actuator. `FeignResilienceIT` est réutilisé pour Booking : il couvre succès, contrat de réponse, indisponibilité Customer/Event, timeout, mapping contrôlé, circuit breaker et reprise. Il ne porte pas le nom officiel `BookingFeignSmokeIT` et ne teste pas un Eureka live ; cette différence reste signalée dans la checklist.
+`McpReleaseSmokeTest` vérifie allowlist, schémas et refus d'outil inconnu ; `McpServerIntegrationTest` vérifie HTTP, disponibilité, JWT/rôles/scopes, délégation, erreurs downstream, timeout, circuit breaker, audit et actuator. `BookingFeignSmokeIT` (4/4 tests) couvre le smoke de release Booking → Customer/Event (readiness `/actuator/health`, succès `201`, erreur contrôlée `404`, indisponibilité `503`) sans refaire la saga ; `FeignResilienceIT` (5/5 tests) complète avec les scénarios circuit breaker et reprise.
 
 ## Reset et arrêt
 

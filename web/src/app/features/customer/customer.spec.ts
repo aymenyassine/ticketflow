@@ -352,7 +352,6 @@ describe('TF-024', () => {
     expect(req.request.body).toEqual({
       bookingId: 'booking',
       idempotencyKey: expect.any(String),
-      simulatedOutcome: 'SUCCESS',
     });
     const paid = {
       id: 'pay',
@@ -387,10 +386,8 @@ describe('TF-024', () => {
   it('shows provider refusal, prevents another payment and stops on destruction', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const f = await payment();
-    f.componentInstance.outcome = 'FAIL';
     f.componentInstance.pay();
     const req = http.expectOne(payments);
-    expect(req.request.body.simulatedOutcome).toBe('FAIL');
     req.flush({ id: 'p', bookingId: 'booking', status: 'FAILED' });
     await render(f);
     snapshot();

@@ -24,12 +24,23 @@ public class TicketService {
         if (seats.size() != booking.quantity() || !"CONFIRMED".equals(booking.status()))
             throw new IllegalArgumentException("Expected one ticket per confirmed seat");
         if (!tickets.claim(booking.id(), message, false)) return;
+        Map<UUID, String> lineTiers = new HashMap<>();
+        if (booking.lines() != null) {
+            for (var line : booking.lines()) {
+                if (line.id() != null && line.tierLabel() != null && !line.tierLabel().isBlank()) {
+                    lineTiers.put(line.id(), line.tierLabel());
+                }
+            }
+        }
         Instant now = Instant.now();
         for (int i = 0; i < seats.size(); i++) {
             UUID id = UUID.randomUUID();
-            var ticket = new Ticket(id, booking.id(), seats.get(i), booking.customerId(), booking.eventId(),
+            UUID lineId = seats.get(i);
+            var ticket = new Ticket(id, booking.id(), lineId, booking.customerId(), booking.eventId(),
                     TicketStatus.VALID, now, null);
-            var payload = new TicketIssuedEvent(id, booking.id(), booking.customerId(), booking.eventId());
+            var payload = new TicketIssuedEvent(
+                    id, booking.id(), booking.customerId(), booking.eventId(),
+                    i + 1, lineTiers.get(lineId), booking.quantity());
             tickets.insert(ticket, i + 1, codes.hash(codes.code(id)),
                     DomainEvent.create("TicketIssued", id, correlation, payload));
         }

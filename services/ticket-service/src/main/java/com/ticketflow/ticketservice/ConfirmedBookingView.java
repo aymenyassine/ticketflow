@@ -5,7 +5,11 @@ import java.util.*;
 
 public record ConfirmedBookingView(UUID id, long customerId, UUID eventId, int quantity,
                                    String status, List<Line> lines) {
-    public record Line(UUID id, UUID eventId, int quantity) {}
+    public record Line(UUID id, UUID eventId, int quantity, String tierLabel) {
+        public Line(UUID id, UUID eventId, int quantity) {
+            this(id, eventId, quantity, null);
+        }
+    }
 
     List<UUID> seats(UUID booking, long customer, UUID event, int count) {
         if (!"CONFIRMED".equals(status) || !booking.equals(id) || customer != customerId ||

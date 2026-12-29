@@ -46,6 +46,7 @@ public class GatewaySecurity {
                     .pathMatchers("/payment-service/api/v1/payments/attempts",
                             "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
                     .pathMatchers(HttpMethod.GET, "/ticket-service/api/v1/tickets/me").hasRole("CLIENT")
+                    .pathMatchers(HttpMethod.GET, "/notification-service/api/v1/notifications/me").hasRole("CLIENT")
                     .pathMatchers(HttpMethod.POST, "/ticket-service/api/v1/tickets/verify").hasRole("STAFF")
                     .pathMatchers(HttpMethod.GET, "/mcp-server/api/v1/mcp/tools").permitAll()
                     .pathMatchers(HttpMethod.POST, "/mcp-server/api/v1/mcp/tools/search_public_events",

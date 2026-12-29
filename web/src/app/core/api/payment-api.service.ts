@@ -5,7 +5,7 @@ import { customerRequest } from './customer-request';
 export interface CreatePaymentAttemptRequest {
   bookingId: string;
   idempotencyKey: string;
-  simulatedOutcome: 'SUCCESS' | 'FAIL';
+  simulatedOutcome?: 'SUCCESS' | 'FAIL';
 }
 export interface PaymentAttemptResponse {
   id: string;
@@ -35,7 +35,7 @@ export class PaymentApiService {
       this.http.post<PaymentAttemptResponse>(this.url, {
         bookingId,
         idempotencyKey,
-        simulatedOutcome,
+        ...(simulatedOutcome ? { simulatedOutcome } : {}),
       }),
     );
   }

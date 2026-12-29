@@ -190,8 +190,17 @@ export class BookingComponent {
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (b) => {
+          if (!b?.id) {
+            this.error.set('Réponse de réservation invalide. Vérifiez votre historique.');
+            this.busy.set(false);
+            return;
+          }
           operation.complete();
-          void this.router.navigate(['/customer/payment', b.id]);
+          void this.router.navigate(['/customer/payment', b.id]).then((ok) => {
+            if (!ok) {
+              this.busy.set(false);
+            }
+          });
         },
         error: (e) => {
           this.error.set(customerError(e));

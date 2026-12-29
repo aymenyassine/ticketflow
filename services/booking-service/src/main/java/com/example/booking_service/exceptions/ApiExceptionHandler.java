@@ -72,8 +72,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(FeignException.class)
     ProblemDetail remoteService(FeignException ex) {
         HttpStatus status = HttpStatus.resolve(ex.status());
-        if (status == null || status.is5xxServerError())
+        if (status == null || !status.isError() || status.is5xxServerError())
             status = HttpStatus.SERVICE_UNAVAILABLE;
+        log.warn("Remote service Feign error status={} type={}", ex.status(), ex.getClass().getSimpleName());
         return ProblemDetail.forStatusAndDetail(status, "Customer or Event service request failed");
     }
 

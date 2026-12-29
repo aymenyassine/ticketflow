@@ -11,7 +11,6 @@ import {
 import {
   PaymentApiService,
   PaymentAttemptResponse,
-  CreatePaymentAttemptRequest,
 } from '../../core/api/payment-api.service';
 import { customerError } from '../../core/api/customer-request';
 import { formatPriceEur, formatEventDate } from '../../shared/availability';
@@ -45,7 +44,7 @@ function waiting(s: Snapshot) {
 @Component({
   imports: [FormsModule, RouterLink, CustomerStateComponent, StatusMessageComponent],
   template: `<div class="row">
-      <h2>Paiement simulé</h2>
+      <h2>Paiement</h2>
       <button
         class="btn btn--secondary"
         [disabled]="busy() || state.isLoading()"
@@ -85,13 +84,8 @@ function waiting(s: Snapshot) {
           @if (s.hold.expiresAt) {
             <p>Places retenues jusqu’au {{ date(s.hold.expiresAt) }}</p>
           }
-          <label for="payment-outcome">Scénario du fournisseur simulé</label>
-            <select id="payment-outcome" name="outcome" [(ngModel)]="outcome" [disabled]="busy()">
-              <option value="SUCCESS">Acceptation</option>
-              <option value="FAIL">Refus</option>
-            </select>
           <button class="btn btn--primary" [disabled]="busy()">
-            {{ busy() ? 'Traitement…' : 'Simuler le paiement' }}
+            {{ busy() ? 'Traitement…' : 'Confirmer le paiement' }}
           </button>
         </form>
       }
@@ -112,7 +106,6 @@ export class PaymentComponent {
   private revision = signal(0);
   busy = signal(false);
   error = signal('');
-  outcome: CreatePaymentAttemptRequest['simulatedOutcome'] = 'SUCCESS';
   price = formatPriceEur;
   date = formatEventDate;
   labels = bookingLabels;
@@ -175,7 +168,7 @@ export class PaymentComponent {
     this.busy.set(true);
     this.error.set('');
     this.payments
-      .create({ bookingId, idempotencyKey: operation.key, simulatedOutcome: this.outcome })
+      .create({ bookingId, idempotencyKey: operation.key })
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (p) => {

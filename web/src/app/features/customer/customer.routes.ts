@@ -15,7 +15,7 @@ export const customerRoutes: Routes = [
   { path: 'payments/:id', component: PaymentDetailComponent, title: 'TicketFlow — Détail du paiement' },
   { path: 'profile', component: ProfileComponent, title: 'TicketFlow — Mon profil' },
   { path: 'reserve/:id', component: BookingComponent, title: 'TicketFlow — Réserver' },
-  { path: 'payment/:id', component: PaymentComponent, title: 'TicketFlow — Paiement simulé' },
+  { path: 'payment/:id', component: PaymentComponent, title: 'TicketFlow — Paiement' },
   { path: 'history', component: HistoryComponent, title: 'TicketFlow — Mes réservations' },
   { path: 'tickets', component: TicketListComponent, title: 'TicketFlow — Mes billets' },
   { path: 'tickets/:id', component: TicketDetailComponent, title: 'TicketFlow — Mon billet' },

@@ -1,9 +1,12 @@
 package com.example.booking_service.events;
 
 import com.example.booking_service.entities.Booking;
+import com.example.booking_service.entities.BookingLine;
 import com.example.booking_service.entities.OutboxEvent;
 import com.example.booking_service.repos.OutboxEventRepo;
 import com.ticketflow.kafka.model.DomainEvent;
+import java.math.BigDecimal;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -41,11 +44,20 @@ public class BookingEventPublisher {
 
     private void enqueue(String eventType, Booking booking, UUID correlationId) {
         UUID effectiveCorrelation = correlationId != null ? correlationId : UUID.randomUUID();
+        String tierLabel = booking.getLines() == null ? null : booking.getLines().stream()
+                .map(BookingLine::getTierLabel)
+                .filter(Objects::nonNull)
+                .filter(label -> !label.isBlank())
+                .findFirst()
+                .orElse(null);
         BookingEventPayload payload = new BookingEventPayload(
                 booking.getId(),
                 booking.getCustomerId(),
                 booking.getEventId(),
-                booking.getQuantity()
+                booking.getQuantity(),
+                booking.getEventTitle(),
+                tierLabel,
+                booking.getTotalPrice()
         );
         DomainEvent<BookingEventPayload> event = DomainEvent.create(
                 eventType,
@@ -65,6 +77,16 @@ public class BookingEventPublisher {
         ));
     }
 
-    public record BookingEventPayload(UUID bookingId, Long customerId, UUID eventId, int quantity) {
+    public record BookingEventPayload(
+            UUID bookingId,
+            Long customerId,
+            UUID eventId,
+            int quantity,
+            String eventTitle,
+            String tierLabel,
+            BigDecimal totalPrice) {
+        public BookingEventPayload(UUID bookingId, Long customerId, UUID eventId, int quantity) {
+            this(bookingId, customerId, eventId, quantity, null, null, null);
+        }
     }
 }

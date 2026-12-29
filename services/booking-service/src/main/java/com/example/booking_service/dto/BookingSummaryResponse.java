@@ -21,11 +21,15 @@ public record BookingSummaryResponse(
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         java.util.List<Line> lines) {
 
-    public record Line(UUID id, UUID eventId, int quantity) {}
+    public record Line(UUID id, UUID eventId, int quantity, String tierLabel) {
+        public Line(UUID id, UUID eventId, int quantity) {
+            this(id, eventId, quantity, null);
+        }
+    }
 
     public static BookingSummaryResponse confirmed(Booking booking) {
         return from(booking, booking.getLines().stream()
-                .map(line -> new Line(line.getId(), line.getEventId(), line.getQuantity())).toList());
+                .map(line -> new Line(line.getId(), line.getEventId(), line.getQuantity(), line.getTierLabel())).toList());
     }
 
     public static BookingSummaryResponse from(Booking booking) {

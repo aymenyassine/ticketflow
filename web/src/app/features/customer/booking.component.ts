@@ -18,13 +18,27 @@ import { uiMessage } from '../../shared/i18n/messages';
 @Component({
   imports: [FormsModule, RouterLink, CustomerStateComponent, FormErrorComponent, StatusMessageComponent],
   template: `<h2>Réserver</h2>
+    <ol class="checkout-stepper" aria-label="Étapes de réservation">
+      <li class="checkout-step checkout-step--active" aria-current="step">
+        <span class="checkout-step__num">1</span>
+        <span class="checkout-step__label">1. Billets</span>
+      </li>
+      <li class="checkout-step">
+        <span class="checkout-step__num">2</span>
+        <span class="checkout-step__label">2. Paiement</span>
+      </li>
+      <li class="checkout-step">
+        <span class="checkout-step__num">3</span>
+        <span class="checkout-step__label">3. Confirmation</span>
+      </li>
+    </ol>
     <app-customer-state [source]="data" />
     @if (data.error()) {
       <a routerLink="/customer/profile">Vérifier ou créer mon profil</a>
     }
     @if (data.hasValue()) {
       @let event = data.value().event;
-      <article>
+      <article class="checkout-summary">
         <h3>{{ event.title }}</h3>
         <p>{{ date(event.startsAt) }} · {{ event.venue }} {{ event.city }}</p>
       </article>
@@ -68,7 +82,7 @@ import { uiMessage } from '../../shared/i18n/messages';
             />
             <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
             @if (valid(choice)) {
-              <p>
+              <p class="checkout-estimate">
                 Estimation pour {{ quantity }} billet(s) ·
                 {{ price((choice?.price ?? event.price) * quantity) }}. Montant définitif à l’étape
                 suivante.

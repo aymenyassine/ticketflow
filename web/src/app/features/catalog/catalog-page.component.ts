@@ -78,14 +78,42 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
   return !Number.isNaN(Date.parse(trimmed)) ? trimmed : undefined;
 }
 
+const EVENT_COVER_IMAGES = [
+  '/images/event-concert-gold.jpg',
+  '/images/event-gala-gold.jpg',
+  '/images/event-festival-gold.jpg',
+] as const;
+
+function resolveEventCover(categoryName: string | null | undefined, index: number): string {
+  const normalized = (categoryName ?? '').toLowerCase();
+  if (normalized.includes('gala') || normalized.includes('conf') || normalized.includes('théât') || normalized.includes('theat')) {
+    return '/images/event-gala-gold.jpg';
+  }
+  if (normalized.includes('festival')) {
+    return '/images/event-festival-gold.jpg';
+  }
+  if (normalized.includes('concert') || normalized.includes('musi')) {
+    return '/images/event-concert-gold.jpg';
+  }
+  return EVENT_COVER_IMAGES[Math.abs(index) % EVENT_COVER_IMAGES.length];
+}
+
 @Component({
   selector: 'app-catalog-page',
   standalone: true,
   imports: [ReactiveFormsModule, RouterLink, LoadingStateComponent],
   template: `
     <div class="catalog-page">
-      <header class="catalog-header">
-        <div>
+      <header class="catalog-hero">
+        <img
+          src="/images/hero-obsidian-gold.jpg"
+          alt=""
+          aria-hidden="true"
+          class="catalog-hero__bg"
+        />
+        <div class="catalog-hero__scrim" aria-hidden="true"></div>
+        <div class="catalog-hero__content">
+          <span class="catalog-hero__eyebrow">Sélection Éditoriale</span>
           <h1 class="catalog-title">{{ uiMessage(messages.catalogTitle) }}</h1>
           <p class="catalog-subtitle">
             {{ uiMessage(messages.catalogSubtitle) }}
@@ -205,47 +233,58 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
           </div>
 
           <div class="events-grid">
-            @for (event of events(); track event.id) {
+            @for (event of events(); track event.id; let idx = $index) {
               @let availability = availabilityDisplay(event.availability);
-              <article class="event-card">
-                <div class="event-card__top">
-                  <span class="event-card__category">
-                    {{ event.categoryName || uiMessage(messages.catalogCardNoCategory) }}
-                  </span>
-                  <span [class]="availability.badgeClass">
-                    {{ availability.label }}
-                  </span>
+              <article class="event-card stagger-item">
+                <div class="event-card__media">
+                  <img
+                    [src]="eventCover(event.categoryName, idx)"
+                    [alt]="event.title"
+                    loading="lazy"
+                    class="event-card__img"
+                  />
+                  <div class="event-card__scrim" aria-hidden="true"></div>
+                  <div class="event-card__top">
+                    <span class="event-card__category">
+                      {{ event.categoryName || uiMessage(messages.catalogCardNoCategory) }}
+                    </span>
+                    <span [class]="availability.badgeClass">
+                      {{ availability.label }}
+                    </span>
+                  </div>
                 </div>
 
-                <h2 class="event-card__title">
-                  <a [routerLink]="['/events', event.id]" class="event-card__link">
-                    {{ event.title }}
-                  </a>
-                </h2>
+                <div class="event-card__body">
+                  <h2 class="event-card__title">
+                    <a [routerLink]="['/events', event.id]" class="event-card__link">
+                      {{ event.title }}
+                    </a>
+                  </h2>
 
-                <dl class="event-card__details">
-                  <div>
-                    <dt>{{ uiMessage(messages.catalogFilterCity) }}</dt>
-                    <dd>{{ event.city || uiMessage(messages.catalogCardCityFallback) }}</dd>
-                  </div>
-                  <div>
-                    <dt>{{ uiMessage(messages.organizerTableDate) }}</dt>
-                    <dd>{{ formatDate(event.startsAt) }}</dd>
-                  </div>
-                  <div>
-                    <dt>À partir de</dt>
-                    <dd class="event-card__price">{{ formatPrice(event.startingPrice) }}</dd>
-                  </div>
-                  <div>
-                    <dt>Version catalogue</dt>
-                    <dd>v{{ event.catalogVersion }}</dd>
-                  </div>
-                </dl>
+                  <dl class="event-card__details">
+                    <div>
+                      <dt>{{ uiMessage(messages.catalogFilterCity) }}</dt>
+                      <dd>{{ event.city || uiMessage(messages.catalogCardCityFallback) }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ uiMessage(messages.organizerTableDate) }}</dt>
+                      <dd>{{ formatDate(event.startsAt) }}</dd>
+                    </div>
+                    <div>
+                      <dt>À partir de</dt>
+                      <dd class="event-card__price">{{ formatPrice(event.startingPrice) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Version catalogue</dt>
+                      <dd>v{{ event.catalogVersion }}</dd>
+                    </div>
+                  </dl>
 
-                <div class="event-card__footer">
-                  <a [routerLink]="['/events', event.id]" class="btn btn--secondary btn--sm">
-                    {{ uiMessage(messages.catalogCardView) }}
-                  </a>
+                  <div class="event-card__footer">
+                    <a [routerLink]="['/events', event.id]" class="btn btn--secondary btn--sm">
+                      {{ uiMessage(messages.catalogCardView) }}
+                    </a>
+                  </div>
                 </div>
               </article>
             }
@@ -279,61 +318,117 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
   styles: `
     .catalog-page {
       display: grid;
-      gap: 1.5rem;
+      gap: 1.75rem;
     }
 
     .catalog-page > * {
       min-width: 0;
     }
 
+    .catalog-hero {
+      position: relative;
+      min-height: 280px;
+      border-radius: var(--tf-radius-lg, 22px);
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+      padding: 2.25rem;
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.58);
+    }
+
+    .catalog-hero__bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      filter: brightness(0.68) contrast(1.06);
+    }
+
+    .catalog-hero__scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(
+        180deg,
+        rgba(7, 7, 9, 0.24) 0%,
+        rgba(7, 7, 9, 0.72) 56%,
+        rgba(7, 7, 9, 0.96) 100%
+      );
+    }
+
+    .catalog-hero__content {
+      position: relative;
+      z-index: 2;
+      max-width: 720px;
+    }
+
+    .catalog-hero__eyebrow {
+      display: inline-block;
+      margin-bottom: 0.45rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--tf-gold-light, #f3d98b);
+    }
+
     .catalog-title {
-      margin: 0 0 0.25rem;
-      font-size: clamp(1.5rem, 2.5vw, 2rem);
-      color: var(--text-primary, #0f172a);
+      margin: 0 0 0.45rem;
+      font-family: var(--tf-font-serif, Georgia, serif);
+      font-size: clamp(1.9rem, 3.6vw, 2.9rem);
+      line-height: 1.08;
+      color: var(--tf-text, #f6f2e9);
     }
 
     .catalog-subtitle {
       margin: 0;
-      color: var(--text-secondary, #475569);
+      color: var(--tf-text-muted, #a69e8e);
+      font-size: 1rem;
     }
 
     .filters-panel {
-      background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
-      padding: 1.25rem;
+      background: var(--tf-surface-glass, rgba(18, 18, 24, 0.86));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+      border-radius: var(--tf-radius-md, 16px);
+      padding: 1.35rem;
       min-width: 0;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
     }
 
     .filters-form {
       display: grid;
-      gap: 1rem;
+      gap: 1.1rem;
     }
 
     .filters-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
-      gap: 0.875rem;
+      gap: 0.9rem;
     }
 
     .field {
       display: grid;
-      gap: 0.35rem;
-      font-size: 0.875rem;
-      font-weight: 500;
-      color: var(--text-primary, #0f172a);
+      gap: 0.38rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--tf-text-muted, #a69e8e);
       min-width: 0;
     }
 
     .field input,
     .field select {
       width: 100%;
-      padding: 0.5rem 0.65rem;
-      border-radius: 0.5rem;
-      border: 1px solid #cbd5e1;
+      padding: 0.52rem 0.75rem;
+      border-radius: var(--tf-radius-sm, 10px);
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
       font: inherit;
-      background: #ffffff;
-      color: #0f172a;
+      background: #0d0d12;
+      color: var(--tf-text, #f6f2e9);
       box-sizing: border-box;
     }
 
@@ -345,7 +440,7 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
 
     .results-section {
       display: grid;
-      gap: 1rem;
+      gap: 1.15rem;
     }
 
     .results-meta {
@@ -355,27 +450,64 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       align-items: center;
       gap: 0.5rem;
       font-size: 0.9rem;
-      color: var(--text-secondary, #475569);
+      color: var(--tf-text-muted, #a69e8e);
     }
 
     .events-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-      gap: 1rem;
+      grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+      gap: 1.25rem;
     }
 
     .event-card {
       display: flex;
       flex-direction: column;
-      gap: 0.85rem;
-      padding: 1.25rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border-color, #d8dee9);
-      background: var(--surface-card, #ffffff);
+      border-radius: var(--tf-radius-lg, 22px);
+      border: 1px solid var(--tf-border-subtle, rgba(212, 175, 55, 0.14));
+      background: var(--tf-surface, #121218);
+      overflow: hidden;
       min-width: 0;
+      transition:
+        transform var(--tf-transition, 0.28s ease),
+        border-color var(--tf-transition, 0.28s ease),
+        box-shadow var(--tf-transition, 0.28s ease);
+    }
+
+    .event-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--tf-border-gold-strong, rgba(212, 175, 55, 0.45));
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.58), 0 0 26px rgba(212, 175, 55, 0.12);
+    }
+
+    .event-card__media {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+    }
+
+    .event-card__img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .event-card:hover .event-card__img {
+      transform: scale(1.05);
+    }
+
+    .event-card__scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(7, 7, 9, 0.18) 25%, rgba(18, 18, 24, 0.94) 100%);
+      pointer-events: none;
     }
 
     .event-card__top {
+      position: absolute;
+      inset: 0.85rem 0.95rem auto;
+      z-index: 2;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
@@ -384,34 +516,49 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     }
 
     .event-card__category {
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--text-secondary, #475569);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--tf-gold-light, #f3d98b);
+      background: rgba(7, 7, 9, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+      padding: 0.22rem 0.65rem;
+      border-radius: var(--tf-radius-pill, 9999px);
       text-transform: uppercase;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.08em;
+    }
+
+    .event-card__body {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 0.9rem;
+      padding: 1.15rem 1.25rem 1.3rem;
     }
 
     .event-card__title {
       margin: 0;
-      font-size: 1.15rem;
-      line-height: 1.3;
+      font-family: var(--tf-font-serif, Georgia, serif);
+      font-size: 1.35rem;
+      line-height: 1.25;
     }
 
     .event-card__link {
-      color: var(--text-primary, #0f172a);
+      color: var(--tf-text, #f6f2e9);
       text-decoration: none;
+      transition: color var(--tf-transition, 0.28s ease);
     }
 
     .event-card__link:hover,
     .event-card__link:focus-visible {
       text-decoration: underline;
-      color: var(--brand-primary, #1d4ed8);
+      color: var(--tf-gold-light, #f3d98b);
     }
 
     .event-card__details {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.65rem;
+      gap: 0.7rem;
       margin: 0;
     }
 
@@ -420,25 +567,28 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
     }
 
     .event-card__details dt {
-      font-size: 0.75rem;
-      color: var(--text-secondary, #475569);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--tf-text-muted, #a69e8e);
     }
 
     .event-card__details dd {
-      margin: 0;
+      margin: 0.15rem 0 0;
       font-size: 0.9rem;
       font-weight: 500;
-      color: var(--text-primary, #0f172a);
+      color: var(--tf-text, #f6f2e9);
     }
 
     .event-card__price {
-      color: var(--brand-primary, #1d4ed8);
+      color: var(--tf-gold-light, #f3d98b);
       font-weight: 700;
     }
 
     .event-card__footer {
       margin-top: auto;
-      padding-top: 0.25rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--tf-border-subtle, rgba(212, 175, 55, 0.14));
     }
 
     .pagination {
@@ -447,18 +597,28 @@ function toIsoInstant(dateInput: string, endOfDay: boolean): string | undefined 
       justify-content: space-between;
       align-items: center;
       gap: 0.75rem;
-      padding-top: 0.5rem;
+      padding-top: 0.75rem;
     }
 
     .pagination__info {
       font-size: 0.9rem;
-      color: var(--text-secondary, #475569);
+      color: var(--tf-text-muted, #a69e8e);
+    }
+
+    @media (max-width: 640px) {
+      .catalog-hero {
+        min-height: 220px;
+        padding: 1.5rem;
+      }
     }
 
     @media (max-width: 480px) {
-      .filters-panel,
-      .event-card {
-        padding: 0.9rem;
+      .filters-panel {
+        padding: 0.95rem;
+      }
+
+      .event-card__body {
+        padding: 1rem;
       }
 
       .event-card__details {
@@ -506,6 +666,7 @@ export class CatalogPageComponent {
   readonly formatDate = formatEventDate;
   readonly formatPrice = formatPriceEur;
   readonly availabilityDisplay = getAvailabilityDisplay;
+  readonly eventCover = resolveEventCover;
 
   constructor() {
     combineLatest([this.route.queryParamMap, this.reloadTrigger])

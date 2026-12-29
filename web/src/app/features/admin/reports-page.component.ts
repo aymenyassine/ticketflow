@@ -185,7 +185,14 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
                         <td>{{ line.totalSeats }}</td>
                         <td>{{ line.reservedSeats }}</td>
                         <td>{{ line.availableSeats }}</td>
-                        <td class="cell-rate">{{ formatRate(line.occupancyRate) }}</td>
+                        <td class="cell-rate">
+                          <div class="occupancy-cell">
+                            <div class="progress-track" aria-hidden="true">
+                              <div class="progress-fill" [style.width.%]="line.occupancyRate"></div>
+                            </div>
+                            <span>{{ formatRate(line.occupancyRate) }}</span>
+                          </div>
+                        </td>
                       </tr>
                     }
                   </tbody>
@@ -201,6 +208,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .reports-page {
       display: grid;
       gap: 1.5rem;
+      color: #f6f2e9;
     }
 
     .reports-page > * {
@@ -210,25 +218,27 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .back-link {
       display: inline-block;
       margin-bottom: 0.5rem;
-      color: var(--brand-primary, #1d4ed8);
+      color: #d4af37;
       text-decoration: none;
-      font-weight: 500;
+      font-weight: 600;
       font-size: 0.9rem;
     }
 
     .back-link:hover {
+      color: #f3d98b;
       text-decoration: underline;
     }
 
     .reports-title {
       margin: 0 0 0.25rem;
-      font-size: clamp(1.5rem, 2.5vw, 2rem);
-      color: var(--text-primary, #0f172a);
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: clamp(1.6rem, 2.8vw, 2.2rem);
+      color: #f6f2e9;
     }
 
     .reports-subtitle {
       margin: 0;
-      color: var(--text-secondary, #475569);
+      color: #a69e8e;
     }
 
     .filters-form {
@@ -236,10 +246,12 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       flex-wrap: wrap;
       align-items: flex-end;
       gap: 1rem;
-      padding: 1rem 1.25rem;
-      background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
+      padding: 1.1rem 1.35rem;
+      background: rgba(18, 18, 24, 0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 1rem;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
     }
 
     .filter-field {
@@ -250,16 +262,23 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .filter-field label {
       font-size: 0.85rem;
       font-weight: 600;
-      color: var(--text-secondary, #475569);
+      color: #f3d98b;
     }
 
     .filter-field input {
       padding: 0.5rem 0.75rem;
-      border: 1px solid var(--border-color, #cbd5e1);
-      border-radius: 0.5rem;
+      border: 1px solid rgba(212, 175, 55, 0.26);
+      border-radius: 0.55rem;
       font: inherit;
-      color: var(--text-primary, #0f172a);
-      background: #ffffff;
+      color: #f6f2e9;
+      background: rgba(10, 10, 14, 0.85);
+    }
+
+    .btn--primary {
+      background: linear-gradient(135deg, #d4af37 0%, #f3d98b 100%);
+      color: #0b0b0f;
+      border: 1px solid #f3d98b;
+      font-weight: 700;
     }
 
     .report-section {
@@ -277,19 +296,21 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .section-title {
       margin: 0;
-      font-size: 1.2rem;
-      color: var(--text-primary, #0f172a);
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: 1.35rem;
+      color: #f6f2e9;
     }
 
     .scope-badge {
       display: inline-flex;
       align-items: center;
-      padding: 0.25rem 0.75rem;
+      padding: 0.25rem 0.8rem;
       border-radius: 999px;
       font-size: 0.82rem;
       font-weight: 600;
-      background: #e2e8f0;
-      color: #334155;
+      background: rgba(212, 175, 55, 0.14);
+      border: 1px solid rgba(212, 175, 55, 0.32);
+      color: #f3d98b;
     }
 
     .summary-grid {
@@ -301,46 +322,55 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .summary-card {
       display: grid;
       gap: 0.35rem;
-      padding: 1rem 1.25rem;
-      background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
+      padding: 1.1rem 1.25rem;
+      background: rgba(18, 18, 24, 0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 1rem;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
     }
 
     .summary-card--highlight {
-      border-color: #bfdbfe;
-      background: #eff6ff;
+      border-color: rgba(212, 175, 55, 0.58);
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.18) 0%, rgba(18, 18, 24, 0.94) 100%);
+      box-shadow: 0 16px 36px rgba(212, 175, 55, 0.14);
+    }
+
+    .summary-card--highlight .summary-value {
+      color: #f3d98b;
     }
 
     .summary-label {
       font-size: 0.85rem;
-      color: var(--text-secondary, #475569);
+      color: #a69e8e;
     }
 
     .summary-value {
-      font-size: 1.5rem;
+      font-size: 1.55rem;
       font-weight: 700;
-      color: var(--text-primary, #0f172a);
+      color: #f6f2e9;
     }
 
     .summary-value--confirmed {
-      color: #15803d;
+      color: #4ade80;
     }
 
     .summary-value--cancelled {
-      color: #b91c1c;
+      color: #f87171;
     }
 
     .summary-value--pending {
-      color: #b45309;
+      color: #fbbf24;
     }
 
     .table-wrapper {
       max-width: 100%;
       overflow-x: auto;
-      background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
+      background: rgba(18, 18, 24, 0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 1rem;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
     }
 
     .reports-table {
@@ -352,17 +382,22 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .reports-table th,
     .reports-table td {
-      padding: 0.85rem 1rem;
-      border-bottom: 1px solid #e2e8f0;
+      padding: 0.9rem 1rem;
+      border-bottom: 1px solid rgba(212, 175, 55, 0.14);
       vertical-align: middle;
+      color: #f6f2e9;
     }
 
     .reports-table th {
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary, #475569);
-      background: #f8fafc;
+      letter-spacing: 0.06em;
+      color: #d4af37;
+      background: rgba(10, 10, 14, 0.75);
+    }
+
+    .reports-table tbody tr:hover {
+      background: rgba(212, 175, 55, 0.04);
     }
 
     .reports-table tbody tr:last-child td {
@@ -371,11 +406,35 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .cell-title {
       font-weight: 600;
-      color: var(--text-primary, #0f172a);
+      color: #f6f2e9;
     }
 
     .cell-rate {
       font-weight: 600;
+      min-width: 145px;
+    }
+
+    .occupancy-cell {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .progress-track {
+      flex: 1;
+      min-width: 68px;
+      height: 0.45rem;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.14);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      max-width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #d4af37 0%, #f3d98b 100%);
+      transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
     }
   `,
 })

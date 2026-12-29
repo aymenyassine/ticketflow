@@ -1,4 +1,25 @@
+.app-header {
+  background: var(--tf-surface-glass, rgba(18, 18, 24, 0.86));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+}
+
 .app-nav {
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.brand__mark {
+  border: 1px solid rgba(243, 217, 139, 0.55);
+  transition: transform var(--tf-transition, 0.28s ease), box-shadow var(--tf-transition, 0.28s ease);
+}
+
+.brand:hover .brand__mark {
+  transform: scale(1.04);
+  box-shadow: 0 0 26px rgba(212, 175, 55, 0.38);
+}
+
+.app-nav__session {
+  box-shadow: inset 0 0 0 1px rgba(243, 217, 139, 0.14);
 }

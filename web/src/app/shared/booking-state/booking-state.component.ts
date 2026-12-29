@@ -160,9 +160,10 @@ function describeLoadFailure(kind: ApiErrorKind): LoadFailure {
       display: grid;
       gap: 1rem;
       padding: 1.5rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border-color, #d8dee9);
-      background: var(--surface-card, #ffffff);
+      border-radius: var(--tf-radius-md, 16px);
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+      background: linear-gradient(180deg, rgba(24, 24, 32, 0.72) 0%, var(--tf-surface, #121218) 100%);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
     }
 
     .booking-state__title {
@@ -172,15 +173,16 @@ function describeLoadFailure(kind: ApiErrorKind): LoadFailure {
 
     .booking-state__message {
       margin: 0.25rem 0 0;
-      color: var(--text-secondary, #475569);
+      color: var(--tf-text-muted, #a69e8e);
     }
 
     .booking-state__notice {
       margin: 0 0 1rem;
-      padding: 0.75rem 1rem;
-      border: 1px solid #f3b8b8;
-      border-radius: 0.5rem;
-      background: #fff5f5;
+      padding: 0.8rem 1rem;
+      border: 1px solid rgba(248, 113, 113, 0.42);
+      border-radius: var(--tf-radius-sm, 10px);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
     }
 
     .booking-state__actions {

@@ -57,7 +57,30 @@ function waiting(s: Snapshot) {
     <app-customer-state [source]="state" />
     @if (state.hasValue()) {
       @let s = state.value(); @let b = s.booking;
-      <article>
+      <ol class="checkout-stepper" aria-label="Étapes de réservation">
+        <li class="checkout-step checkout-step--done">
+          <span class="checkout-step__num">1</span>
+          <span class="checkout-step__label">1. Billets</span>
+        </li>
+        <li
+          class="checkout-step"
+          [class.checkout-step--done]="b.status === 'CONFIRMED'"
+          [class.checkout-step--active]="b.status !== 'CONFIRMED'"
+          [attr.aria-current]="b.status !== 'CONFIRMED' ? 'step' : null"
+        >
+          <span class="checkout-step__num">2</span>
+          <span class="checkout-step__label">2. Paiement</span>
+        </li>
+        <li
+          class="checkout-step"
+          [class.checkout-step--active]="b.status === 'CONFIRMED'"
+          [attr.aria-current]="b.status === 'CONFIRMED' ? 'step' : null"
+        >
+          <span class="checkout-step__num">3</span>
+          <span class="checkout-step__label">3. Confirmation</span>
+        </li>
+      </ol>
+      <article class="checkout-summary">
         <h3>{{ b.eventTitle }}</h3>
         <small>Réf. {{ b.id }}</small>
         @for (line of b.lines; track line.id) {

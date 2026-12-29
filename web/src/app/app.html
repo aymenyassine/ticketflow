@@ -17,9 +17,9 @@
           <a routerLink="/admin/reports" class="app-nav__link">{{ uiMessage('nav.reports') }}</a>
         }
         @if (auth.isAuthenticated()) {
-          <span class="app-nav__session">Connecté</span>
+          <span class="app-nav__session" aria-label="État de session">Connecté</span>
         } @else {
-          <span class="app-nav__session">Visiteur</span>
+          <span class="app-nav__session" aria-label="État de session">Visiteur</span>
         }
       </nav>
     </div>

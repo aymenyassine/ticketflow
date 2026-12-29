@@ -161,6 +161,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .admin-page {
       display: grid;
       gap: 1.5rem;
+      color: #f6f2e9;
     }
 
     .admin-page > * {
@@ -177,13 +178,14 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .admin-title {
       margin: 0 0 0.25rem;
-      font-size: clamp(1.5rem, 2.5vw, 2rem);
-      color: var(--text-primary, #0f172a);
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: clamp(1.6rem, 2.8vw, 2.2rem);
+      color: #f6f2e9;
     }
 
     .admin-subtitle {
       margin: 0;
-      color: var(--text-secondary, #475569);
+      color: #a69e8e;
     }
 
     .error-banner-wrap {
@@ -199,9 +201,11 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .table-wrapper {
       max-width: 100%;
       overflow-x: auto;
-      background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
+      background: rgba(18, 18, 24, 0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 1rem;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
     }
 
     .events-table {
@@ -213,17 +217,22 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .events-table th,
     .events-table td {
-      padding: 0.85rem 1rem;
-      border-bottom: 1px solid #e2e8f0;
+      padding: 0.9rem 1rem;
+      border-bottom: 1px solid rgba(212, 175, 55, 0.14);
       vertical-align: middle;
+      color: #f6f2e9;
     }
 
     .events-table th {
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary, #475569);
-      background: #f8fafc;
+      letter-spacing: 0.06em;
+      color: #d4af37;
+      background: rgba(10, 10, 14, 0.75);
+    }
+
+    .events-table tbody tr:hover {
+      background: rgba(212, 175, 55, 0.04);
     }
 
     .events-table tbody tr:last-child td {
@@ -232,7 +241,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .cell-title {
       font-weight: 600;
-      color: var(--text-primary, #0f172a);
+      color: #f6f2e9;
     }
 
     .cell-actions {
@@ -242,8 +251,28 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     }
 
     .badge--draft {
-      background: #e2e8f0;
-      color: #334155;
+      background: rgba(166, 158, 142, 0.16);
+      color: #d6cfc2;
+      border: 1px solid rgba(166, 158, 142, 0.3);
+    }
+
+    .btn--primary {
+      background: linear-gradient(135deg, #d4af37 0%, #f3d98b 100%);
+      color: #0b0b0f;
+      border: 1px solid #f3d98b;
+      font-weight: 700;
+    }
+
+    .btn--secondary {
+      background: rgba(24, 24, 32, 0.9);
+      color: #f6f2e9;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+    }
+
+    .btn--secondary:hover:not(:disabled) {
+      border-color: #d4af37;
+      color: #f3d98b;
+      background: rgba(212, 175, 55, 0.08);
     }
   `,
 })

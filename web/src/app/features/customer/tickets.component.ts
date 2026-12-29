@@ -32,13 +32,21 @@ function personalTickets() {
     @if (tickets.hasValue()) {
       <div class="grid">
         @for (t of tickets.value(); track t.id) {
-          <article>
+          <article class="vip-pass">
             <div class="row">
               <h3>Billet {{ t.id.slice(0, 8) }}</h3>
-              <strong>{{ labels[t.status] }}</strong>
+              <strong
+                class="vip-pass__badge"
+                [class.vip-pass__badge--valid]="t.status === 'VALID'"
+                [class.vip-pass__badge--used]="t.status === 'USED'"
+                [class.vip-pass__badge--cancelled]="t.status === 'CANCELLED'"
+              >
+                {{ labels[t.status] }}
+              </strong>
             </div>
             <p>Émis le {{ date(t.issuedAt) }}</p>
             <p>Réservation {{ t.bookingId }}</p>
+            <hr class="vip-pass__divider" aria-hidden="true" />
             <a [routerLink]="['/customer/tickets', t.id]">Ouvrir le billet</a>
           </article>
         } @empty {
@@ -63,14 +71,25 @@ export class TicketListComponent {
     <app-customer-state [source]="tickets" />
     @if (tickets.hasValue()) {
       @if (selected(); as t) {
-        <article>
-          <h3>{{ labels[t.status] }}</h3>
+        <article class="vip-pass">
+          <div class="row">
+            <h3>{{ labels[t.status] }}</h3>
+            <span
+              class="vip-pass__badge"
+              [class.vip-pass__badge--valid]="t.status === 'VALID'"
+              [class.vip-pass__badge--used]="t.status === 'USED'"
+              [class.vip-pass__badge--cancelled]="t.status === 'CANCELLED'"
+            >
+              VIP Pass
+            </span>
+          </div>
           <p>Billet {{ t.id }} · Émis le {{ date(t.issuedAt) }}</p>
           <p>Événement {{ t.eventId }}</p>
           <p>Réservation {{ t.bookingId }}</p>
           @if (t.status === 'VALID' && t.code) {
+            <hr class="vip-pass__divider" aria-hidden="true" />
             <p>Code personnel à présenter au contrôle</p>
-            <code>{{ t.code }}</code>
+            <code class="vip-pass__code">{{ t.code }}</code>
           }
         </article>
       } @else {

@@ -50,9 +50,10 @@ export type LoadingStateMode = 'loading' | 'empty' | 'error';
       justify-content: space-between;
       gap: 1rem;
       padding: 1.5rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border-color, #d8dee9);
-      background: var(--surface-card, #ffffff);
+      border-radius: var(--tf-radius-md, 16px);
+      border: 1px solid var(--tf-border-gold, rgba(212, 175, 55, 0.24));
+      background: var(--tf-surface, #121218);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
     }
 
     .state-box--loading {
@@ -60,20 +61,20 @@ export type LoadingStateMode = 'loading' | 'empty' | 'error';
     }
 
     .state-box--error {
-      border-color: #f3b8b8;
-      background: #fff5f5;
+      border-color: rgba(248, 113, 113, 0.42);
+      background: rgba(239, 68, 68, 0.1);
     }
 
     .state-box--empty {
-      background: #f8fafc;
+      background: rgba(18, 18, 24, 0.72);
     }
 
     .state-spinner {
       width: 1.5rem;
       height: 1.5rem;
       border-radius: 50%;
-      border: 3px solid #cbd5e1;
-      border-top-color: var(--brand-primary, #1d4ed8);
+      border: 3px solid rgba(212, 175, 55, 0.22);
+      border-top-color: var(--tf-gold-light, #f3d98b);
       animation: spin 0.8s linear infinite;
       flex-shrink: 0;
     }
@@ -85,14 +86,15 @@ export type LoadingStateMode = 'loading' | 'empty' | 'error';
 
     .state-title {
       margin: 0;
-      font-size: 1.05rem;
+      font-family: var(--tf-font-serif, Georgia, serif);
+      font-size: 1.25rem;
       font-weight: 600;
-      color: var(--text-primary, #0f172a);
+      color: var(--tf-text, #f6f2e9);
     }
 
     .state-message {
       margin: 0;
-      color: var(--text-secondary, #475569);
+      color: var(--tf-text-muted, #a69e8e);
       font-size: 0.95rem;
     }
 

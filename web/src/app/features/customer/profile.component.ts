@@ -66,7 +66,7 @@ const TELEGRAM_EXPIRY_FORMATTER = new Intl.DateTimeFormat('fr-FR', {
           <p>{{ p.phone }}</p>
           <p>Compte {{ p.status === 'ACTIVE' ? 'actif' : 'fermé' }}</p>
         </article>
-        <section class="card" aria-labelledby="telegram-link-heading">
+        <section class="card telegram-concierge" aria-labelledby="telegram-link-heading">
           <h3 id="telegram-link-heading">{{ uiMessage(messages.profileTelegramTitle) }}</h3>
           <p>{{ uiMessage(messages.profileTelegramDescription) }}</p>
           <div class="telegram-actions">

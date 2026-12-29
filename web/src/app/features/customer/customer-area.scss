@@ -1,8 +1,36 @@
 app-customer-area {
   display: block;
-  max-width: 960px;
+  max-width: 1000px;
   margin: auto;
   overflow-wrap: anywhere;
+  color: #f6f2e9;
+
+  h1 {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: clamp(1.9rem, 3.2vw, 2.5rem);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    margin: 0 0 1.25rem;
+    color: #f6f2e9;
+    background: linear-gradient(135deg, #f6f2e9 0%, #f3d98b 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  h2 {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: clamp(1.45rem, 2.4vw, 1.9rem);
+    font-weight: 600;
+    color: #f6f2e9;
+    margin: 1.25rem 0 0.75rem;
+  }
+
+  h3 {
+    color: #f6f2e9;
+    font-weight: 600;
+    margin: 0.4rem 0;
+  }
+
   nav,
   .row {
     display: flex;
@@ -10,82 +38,315 @@ app-customer-area {
     align-items: center;
     flex-wrap: wrap;
   }
+
   nav {
     padding-bottom: 1rem;
-    border-bottom: 1px solid var(--border-color);
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.24);
   }
+
   nav a {
-    padding: 0.55rem 0.8rem;
-    border-radius: 0.5rem;
+    padding: 0.55rem 0.95rem;
+    border-radius: 999px;
     font-weight: 600;
+    font-size: 0.9rem;
     text-decoration: none;
+    color: #a69e8e;
+    border: 1px solid transparent;
+    transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
   }
+
+  nav a:hover {
+    color: #f3d98b;
+    border-color: rgba(212, 175, 55, 0.28);
+    background: rgba(212, 175, 55, 0.06);
+  }
+
   a {
-    color: var(--brand-primary);
+    color: #d4af37;
+    transition: color 0.2s ease;
   }
+
+  a:hover {
+    color: #f3d98b;
+  }
+
   nav .active {
-    background: #dbeafe;
-    color: #1e40af;
+    background: rgba(212, 175, 55, 0.14);
+    color: #f3d98b;
+    border-color: rgba(212, 175, 55, 0.42);
+    box-shadow: 0 0 18px rgba(212, 175, 55, 0.12);
   }
+
   .row {
     justify-content: space-between;
   }
+
   article,
-  form {
-    background: white;
-    border: 1px solid var(--border-color);
+  form,
+  .card {
+    background: rgba(18, 18, 24, 0.88);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(212, 175, 55, 0.24);
     border-radius: 1rem;
-    padding: clamp(1rem, 3vw, 1.6rem);
+    padding: clamp(1.1rem, 3vw, 1.75rem);
     margin: 1rem 0;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
   }
-  h3,
+
   p {
     margin: 0.4rem 0;
   }
+
   p,
   small {
-    color: var(--text-secondary);
+    color: #a69e8e;
   }
+
+  strong {
+    color: #f6f2e9;
+  }
+
   label {
     display: grid;
     gap: 0.35rem;
     font-weight: 600;
-    margin-bottom: 1rem;
+    font-size: 0.88rem;
+    letter-spacing: 0.02em;
+    color: #f3d98b;
+    margin-top: 0.75rem;
+    margin-bottom: 0.35rem;
   }
+
   input,
-  select {
+  select,
+  textarea {
     max-width: 100%;
     min-width: 0;
     width: 100%;
-    border: 1px solid #64748b;
-    padding: 0.7rem;
+    background: rgba(10, 10, 14, 0.85);
+    color: #f6f2e9;
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    padding: 0.7rem 0.85rem;
     font: inherit;
-    border-radius: 0.5rem;
+    border-radius: 0.6rem;
+    margin-bottom: 0.5rem;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #d4af37;
+    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2);
+  }
+
   .btn--primary {
-    color: white;
+    background: linear-gradient(135deg, #d4af37 0%, #f3d98b 100%);
+    color: #0b0b0f;
+    border: 1px solid #f3d98b;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 6px 20px rgba(212, 175, 55, 0.22);
+  }
+
+  .btn--primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #e2be4a 0%, #f7e29c 100%);
+    filter: brightness(1.04);
+  }
+
+  .btn--secondary {
+    background: rgba(24, 24, 32, 0.9);
+    color: #f6f2e9;
+    border: 1px solid rgba(212, 175, 55, 0.3);
     text-decoration: none;
   }
+
+  .btn--secondary:hover:not(:disabled) {
+    border-color: #d4af37;
+    color: #f3d98b;
+    background: rgba(212, 175, 55, 0.08);
+  }
+
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.5rem), 1fr));
+    gap: 1.15rem;
   }
+
   .grid article {
-    border-top: 4px solid var(--brand-primary);
+    border-top: 3px solid #d4af37;
     margin: 0;
   }
+
   [role='alert'] {
-    color: #991b1b;
+    color: #fca5a5;
   }
+
   code {
     display: block;
-    background: #eff6ff;
+    background: rgba(10, 10, 14, 0.92);
+    color: #f3d98b;
+    border: 1px dashed rgba(212, 175, 55, 0.45);
+    border-radius: 0.65rem;
     padding: 1rem;
     font-size: 1.1rem;
+    letter-spacing: 0.06em;
   }
+
   :focus-visible {
-    outline: 3px solid #2563eb;
+    outline: 2px solid #f3d98b;
     outline-offset: 3px;
+  }
+
+  /* 3-Step Checkout Stepper */
+  .checkout-stepper {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0 1.5rem;
+    padding: 0.9rem 1rem;
+    background: rgba(18, 18, 24, 0.75);
+    border: 1px solid rgba(212, 175, 55, 0.2);
+    border-radius: 1rem;
+  }
+
+  .checkout-step {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: #a69e8e;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .checkout-step__num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    background: rgba(10, 10, 14, 0.8);
+    color: #a69e8e;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+  }
+
+  .checkout-step--active {
+    color: #f3d98b;
+  }
+
+  .checkout-step--active .checkout-step__num {
+    background: linear-gradient(135deg, #d4af37 0%, #f3d98b 100%);
+    color: #0b0b0f;
+    border-color: #f3d98b;
+    box-shadow: 0 0 14px rgba(212, 175, 55, 0.35);
+  }
+
+  .checkout-step--done {
+    color: #d4af37;
+  }
+
+  .checkout-step--done .checkout-step__num {
+    background: rgba(212, 175, 55, 0.18);
+    color: #f3d98b;
+    border-color: rgba(212, 175, 55, 0.5);
+  }
+
+  .checkout-summary {
+    border-left: 3px solid #d4af37;
+    background: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, rgba(18, 18, 24, 0.92) 100%);
+  }
+
+  .checkout-estimate {
+    margin: 0.85rem 0 1.1rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.65rem;
+    background: rgba(212, 175, 55, 0.08);
+    border: 1px solid rgba(212, 175, 55, 0.24);
+    color: #f6f2e9;
+  }
+
+  /* Luxury VIP Pass */
+  .vip-pass {
+    position: relative;
+    border: 1px solid rgba(212, 175, 55, 0.38);
+    background: linear-gradient(155deg, rgba(26, 24, 32, 0.95) 0%, rgba(14, 14, 18, 0.96) 100%);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(243, 217, 139, 0.18);
+  }
+
+  .vip-pass__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .vip-pass__badge--valid {
+    background: rgba(212, 175, 55, 0.18);
+    color: #f3d98b;
+    border: 1px solid rgba(212, 175, 55, 0.5);
+  }
+
+  .vip-pass__badge--used {
+    background: rgba(166, 158, 142, 0.15);
+    color: #a69e8e;
+    border: 1px solid rgba(166, 158, 142, 0.3);
+  }
+
+  .vip-pass__badge--cancelled {
+    background: rgba(248, 113, 113, 0.14);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.35);
+  }
+
+  .vip-pass__divider {
+    border: 0;
+    border-top: 1px dashed rgba(212, 175, 55, 0.42);
+    margin: 1.1rem 0;
+  }
+
+  .vip-pass__code {
+    text-align: center;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #f3d98b;
+    background: linear-gradient(135deg, rgba(212, 175, 55, 0.14) 0%, rgba(12, 12, 16, 0.96) 100%);
+    border: 1px solid rgba(212, 175, 55, 0.55);
+    box-shadow: 0 0 24px rgba(212, 175, 55, 0.14);
+  }
+
+  /* Telegram VIP Concierge */
+  .telegram-concierge {
+    border-color: rgba(212, 175, 55, 0.38);
+    background: linear-gradient(145deg, rgba(212, 175, 55, 0.08) 0%, rgba(18, 18, 24, 0.92) 60%);
+  }
+
+  .telegram-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 1rem 0;
+  }
+
+  .telegram-link-result {
+    margin-top: 1rem;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    background: rgba(10, 10, 14, 0.75);
+    border: 1px solid rgba(212, 175, 55, 0.28);
+  }
+
+  @media (max-width: 640px) {
+    .checkout-stepper {
+      grid-template-columns: 1fr;
+    }
   }
 }

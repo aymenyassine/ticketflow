@@ -377,6 +377,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .editor-page {
       display: grid;
       gap: 1.5rem;
+      color: #f6f2e9;
     }
 
     .editor-page > * {
@@ -387,13 +388,14 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       display: inline-flex;
       align-items: center;
       min-height: 2.75rem;
-      color: var(--brand-primary, #1d4ed8);
+      color: #d4af37;
       font-weight: 600;
       text-decoration: none;
     }
 
     .back-link:hover,
     .back-link:focus-visible {
+      color: #f3d98b;
       text-decoration: underline;
     }
 
@@ -407,15 +409,17 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .editor-title {
       margin: 0;
-      font-size: clamp(1.5rem, 2.5vw, 2rem);
-      color: var(--text-primary, #0f172a);
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: clamp(1.6rem, 2.8vw, 2.2rem);
+      color: #f6f2e9;
     }
 
     .version-pill {
-      padding: 0.25rem 0.7rem;
+      padding: 0.25rem 0.75rem;
       border-radius: 999px;
-      background: #e2e8f0;
-      color: #334155;
+      background: rgba(212, 175, 55, 0.14);
+      border: 1px solid rgba(212, 175, 55, 0.34);
+      color: #f3d98b;
       font-size: 0.85rem;
       font-weight: 600;
     }
@@ -428,10 +432,12 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .form-section {
       display: grid;
       gap: 1rem;
-      padding: 1.25rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border-color, #d8dee9);
-      background: var(--surface-card, #ffffff);
+      padding: 1.35rem;
+      border-radius: 1rem;
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      background: rgba(18, 18, 24, 0.88);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
       min-width: 0;
     }
 
@@ -445,8 +451,9 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
 
     .section-title {
       margin: 0;
-      font-size: 1.15rem;
-      color: var(--text-primary, #0f172a);
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: 1.3rem;
+      color: #f3d98b;
     }
 
     .form-grid {
@@ -459,8 +466,8 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       display: grid;
       gap: 0.35rem;
       font-size: 0.875rem;
-      font-weight: 500;
-      color: var(--text-primary, #0f172a);
+      font-weight: 600;
+      color: #f3d98b;
       min-width: 0;
     }
 
@@ -472,18 +479,27 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     .field select,
     .field textarea {
       width: 100%;
-      padding: 0.5rem 0.65rem;
-      border-radius: 0.5rem;
-      border: 1px solid #cbd5e1;
+      padding: 0.55rem 0.75rem;
+      border-radius: 0.55rem;
+      border: 1px solid rgba(212, 175, 55, 0.26);
       font: inherit;
-      background: #ffffff;
-      color: #0f172a;
+      background: rgba(10, 10, 14, 0.85);
+      color: #f6f2e9;
       box-sizing: border-box;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      outline: none;
+      border-color: #d4af37;
+      box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2);
     }
 
     .muted-hint {
       margin: 0;
-      color: var(--text-secondary, #475569);
+      color: #a69e8e;
       font-size: 0.92rem;
     }
 
@@ -496,9 +512,9 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       display: grid;
       gap: 0.75rem;
       padding: 1rem;
-      border-radius: 0.65rem;
-      border: 1px solid #e2e8f0;
-      background: #f8fafc;
+      border-radius: 0.75rem;
+      border: 1px solid rgba(212, 175, 55, 0.2);
+      background: rgba(10, 10, 14, 0.72);
       justify-items: start;
       min-width: 0;
     }
@@ -514,6 +530,25 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       display: flex;
       flex-wrap: wrap;
       gap: 0.75rem;
+    }
+
+    .btn--primary {
+      background: linear-gradient(135deg, #d4af37 0%, #f3d98b 100%);
+      color: #0b0b0f;
+      border: 1px solid #f3d98b;
+      font-weight: 700;
+    }
+
+    .btn--secondary {
+      background: rgba(24, 24, 32, 0.9);
+      color: #f6f2e9;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+    }
+
+    .btn--secondary:hover:not(:disabled) {
+      border-color: #d4af37;
+      color: #f3d98b;
+      background: rgba(212, 175, 55, 0.08);
     }
 
     @media (max-width: 480px) {

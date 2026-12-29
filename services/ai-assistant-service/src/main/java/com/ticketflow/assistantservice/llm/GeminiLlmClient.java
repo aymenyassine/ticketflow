@@ -149,8 +149,13 @@ public class GeminiLlmClient implements LlmClient {
                     MCP tool called: %s
                     Tool result (JSON): %s
 
-                    Synthesize a clear, friendly, natural-language answer in the user's language.
-                    Include prices in MAD when present. Do not invent data not in the tool result.
+                    Synthesize a clear, friendly, complete answer in a single consistent language:
+                    - If the user wrote in French or Latin-script Darija, reply in clear, natural French.
+                    - If the user wrote in Arabic script or English, reply in that same language.
+                    - NEVER mix Arabic script and Latin script in the same message.
+                    - NEVER use Markdown syntax (no **, no *, no #). Use plain text with "•" bullets and line breaks.
+                    - List ALL matching items concisely with title, city, date, price in MAD, and availability.
+                    - Do not invent data not in the tool result.
                     """.formatted(userQuery != null ? userQuery : "", toolName, toolJson);
 
             List<Map<String, Object>> contents = List.of(

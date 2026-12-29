@@ -56,7 +56,7 @@ ticketflow:
         read-timeout-ms: ${ASSISTANT_LLM_READ_TIMEOUT_MS:10000}
       gemini:
         api-key: ${GEMINI_API_KEY:}
-        model: ${GEMINI_MODEL:gemini-2.5-flash}
+        model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
         base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
         connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:2000}
         read-timeout-ms: ${GEMINI_READ_TIMEOUT_MS:8000}

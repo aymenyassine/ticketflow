@@ -64,7 +64,7 @@ public class GeminiLlmClient implements LlmClient {
     public GeminiLlmClient(
             @Value("${ticketflow.assistant.llm.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl,
             @Value("${ticketflow.assistant.llm.gemini.api-key:}") String apiKey,
-            @Value("${ticketflow.assistant.llm.gemini.model:gemini-2.5-flash}") String model,
+            @Value("${ticketflow.assistant.llm.gemini.model:gemini-3.5-flash-lite}") String model,
             @Value("${ticketflow.assistant.llm.gemini.connect-timeout-ms:2000}") long connectTimeoutMs,
             @Value("${ticketflow.assistant.llm.gemini.read-timeout-ms:8000}") long readTimeoutMs) {
         this.model = (model == null || model.isBlank()) ? "gemini-2.5-flash" : model.trim();

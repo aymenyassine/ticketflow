@@ -17,6 +17,10 @@ node_modules/
 *.iws
 out/
 docs/
+!docs/
+!docs/runbooks/
+!docs/runbooks/DEMO_BACKEND.md
+!docs/runbooks/RELEASE_CHECKLIST.md
 !web/docs/
 !web/docs/TF-026.md
 # OS
@@ -30,6 +34,8 @@ docs/
 
 # Documentation and test files kept locally
 *.md
+!docs/runbooks/DEMO_BACKEND.md
+!docs/runbooks/RELEASE_CHECKLIST.md
 !web/docs/TF-026.md
 !kafka-common/README.md
 !services/ticket-service/README.md
@@ -68,3 +74,13 @@ __pycache__/
 *.sql.gz
 /*.sql
 /*-backup.*/
+# TF-032 - Demo fixture loader test
+!services/event-service/src/test/
+services/event-service/src/test/*
+!services/event-service/src/test/java/
+services/event-service/src/test/java/**
+!services/event-service/src/test/java/com/
+!services/event-service/src/test/java/com/ticketflow/
+!services/event-service/src/test/java/com/ticketflow/eventservice/
+!services/event-service/src/test/java/com/ticketflow/eventservice/demo/
+!services/event-service/src/test/java/com/ticketflow/eventservice/demo/DemoFixtureLoaderTest.java

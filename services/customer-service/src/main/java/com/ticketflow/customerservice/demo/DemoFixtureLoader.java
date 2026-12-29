@@ -7,11 +7,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.SpringApplication;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.io.UncheckedIOException;
 
 import java.io.IOException;
 import java.sql.Timestamp;
@@ -27,15 +31,31 @@ public class DemoFixtureLoader implements ApplicationRunner {
     private static final String FIXTURE_PATH = "fixtures/customers.json";
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final ConfigurableApplicationContext context;
+    private final boolean oneShot;
+    private final TransactionTemplate transaction;
 
-    public DemoFixtureLoader(JdbcTemplate jdbc, ObjectMapper mapper) {
+    public DemoFixtureLoader(JdbcTemplate jdbc, ObjectMapper mapper, ConfigurableApplicationContext context,
+            @Value("${demo.one-shot:false}") boolean oneShot,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.context = context;
+        this.oneShot = oneShot;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) throws IOException {
+        try {
+            transaction.executeWithoutResult(status -> {
+                try { load(args); } catch (IOException e) { throw new UncheckedIOException(e); }
+            });
+        } catch (UncheckedIOException e) { throw e.getCause(); }
+        if (oneShot) SpringApplication.exit(context, () -> 0);
+    }
+
+    void load(ApplicationArguments args) throws IOException {
         if (args.containsOption("demo.reset")) {
             jdbc.update("DELETE FROM customer_channel_preferences WHERE customer_id IN "
                     + "(SELECT id FROM customers WHERE keycloak_subject LIKE ?)", DEMO_MARKER + "-%");

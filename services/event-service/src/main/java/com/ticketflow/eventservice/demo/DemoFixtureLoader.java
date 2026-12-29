@@ -8,14 +8,19 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.SpringApplication;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.io.UncheckedIOException;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.UUID;
 
 /**
@@ -64,16 +69,32 @@ public class DemoFixtureLoader implements ApplicationRunner {
     private final EventRepo eventRepo;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final ConfigurableApplicationContext context;
+    private final boolean oneShot;
+    private final TransactionTemplate transaction;
 
-    public DemoFixtureLoader(EventRepo eventRepo, JdbcTemplate jdbc, ObjectMapper mapper) {
+    public DemoFixtureLoader(EventRepo eventRepo, JdbcTemplate jdbc, ObjectMapper mapper,
+            ConfigurableApplicationContext context, @Value("${demo.one-shot:false}") boolean oneShot,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.eventRepo = eventRepo;
         this.jdbc      = jdbc;
         this.mapper    = mapper;
+        this.context   = context;
+        this.oneShot   = oneShot;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) throws IOException {
+        try {
+            transaction.executeWithoutResult(status -> {
+                try { load(args); } catch (IOException e) { throw new UncheckedIOException(e); }
+            });
+        } catch (UncheckedIOException e) { throw e.getCause(); }
+        if (oneShot) SpringApplication.exit(context, () -> 0);
+    }
+
+    void load(ApplicationArguments args) throws IOException {
         boolean reset = args.containsOption("demo.reset");
 
         if (reset) {
@@ -84,6 +105,7 @@ public class DemoFixtureLoader implements ApplicationRunner {
 
         ClassPathResource resource = new ClassPathResource(FIXTURE_PATH);
         if (!resource.exists()) {
+            if (oneShot) throw new IllegalStateException("Missing demo fixture: " + FIXTURE_PATH);
             log.warn("[DEMO] Fichier de fixtures introuvable : {} — chargement ignoré.", FIXTURE_PATH);
             return;
         }
@@ -92,6 +114,7 @@ public class DemoFixtureLoader implements ApplicationRunner {
         JsonNode root = mapper.readTree(resource.getInputStream());
 
         if (!root.isArray()) {
+            if (oneShot) throw new IllegalStateException("Demo fixture must be a JSON array: " + FIXTURE_PATH);
             log.warn("[DEMO] Le fichier de fixtures n'est pas un tableau JSON — ignoré.");
             return;
         }
@@ -103,16 +126,52 @@ public class DemoFixtureLoader implements ApplicationRunner {
             UUID id = UUID.fromString(node.get("id").asText());
 
             if (eventRepo.existsById(id)) {
+                if (isDemoEvent(id)) {
+                    loadTiers(id, node);
+                }
                 log.debug("[DEMO] Événement {} déjà présent — ignoré (idempotent).", id);
                 skipped++;
                 continue;
             }
 
             insertEvent(id, node);
+            loadTiers(id, node);
             created++;
         }
 
         log.info("[DEMO] Fixtures chargées : {} créés, {} ignorés (déjà présents).", created, skipped);
+    }
+
+    /** Loads only tiers belonging to a demo event; stable fixture IDs make this idempotent. */
+    private void loadTiers(UUID eventId, JsonNode event) {
+        JsonNode tiers = event.path("tiers");
+        if (!tiers.isArray()) return;
+        for (JsonNode tier : tiers) {
+            UUID tierId = UUID.fromString(tier.path("id").asText());
+            Integer present = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM ticket_tier WHERE id = UUID_TO_BIN(?)", Integer.class, tierId.toString());
+            if (present != null && present > 0) continue;
+            jdbc.update("""
+                    INSERT INTO ticket_tier
+                      (id, event_id, name, price, capacity, max_per_order,
+                       sales_start, sales_end, active)
+                    VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?, true)
+                    """, tierId.toString(), eventId.toString(), tier.path("name").asText(),
+                    tier.path("price").decimalValue(), tier.path("capacity").asInt(),
+                    tier.path("maxPerOrder").asInt(), timestamp(tier.path("salesStart").asText()),
+                    timestamp(tier.path("salesEnd").asText()));
+        }
+    }
+
+    private boolean isDemoEvent(UUID eventId) {
+        String subject = jdbc.queryForObject(
+                "SELECT organizer_subject FROM simple_events WHERE id = UUID_TO_BIN(?)",
+                String.class, eventId.toString());
+        return DEMO_SUBJECT.equals(subject);
+    }
+
+    private static Timestamp timestamp(String value) {
+        return Timestamp.from(Instant.parse(value));
     }
 
     // -------------------------------------------------------------------------

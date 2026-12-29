@@ -3,6 +3,7 @@ package com.ticketflow.assistantservice.llm;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,26 +25,26 @@ public class StubLlmClient implements LlmClient {
         if (userInput == null || userInput.isBlank()) {
             return LlmResponse.text("Je n'ai pas compris votre question. Pouvez-vous reformuler ?");
         }
-        String lower = userInput.toLowerCase(Locale.ROOT);
+        String normalized = normalize(userInput);
 
         // Suggestions d'outils basées sur des mots-clés — jamais une autorisation
-        if (contains(lower, "événement", "event", "concert", "festival", "spectacle")) {
-            if (contains(lower, "mes", "ma", "mon", "my")) {
+        if (contains(normalized, "evenement", "event", "concert", "festival", "spectacle")) {
+            if (contains(normalized, "mes", "ma", "mon", "my")) {
                 return LlmResponse.withTool(
                         "Je vais consulter vos réservations.", "get_my_bookings");
             }
-            if (contains(lower, "détail", "detail")) {
+            if (contains(normalized, "detail")) {
                 return LlmResponse.withTool(
                         "Je vais consulter les détails de l'événement.", "get_public_event");
             }
             return LlmResponse.withTool(
                     "Je vais chercher les événements disponibles.", "search_public_events");
         }
-        if (contains(lower, "statut", "status", "état")) {
+        if (contains(normalized, "statut", "status", "etat")) {
             return LlmResponse.withTool(
                     "Je vais vérifier le statut de votre réservation.", "get_booking_status");
         }
-        if (contains(lower, "réservation", "booking", "billet", "ticket")) {
+        if (contains(normalized, "reservation", "booking", "billet", "ticket")) {
             return LlmResponse.withTool(
                     "Je vais consulter vos réservations.", "get_my_bookings");
         }
@@ -51,6 +52,11 @@ public class StubLlmClient implements LlmClient {
         return LlmResponse.text(
                 "Je suis votre assistant TicketFlow. Je peux vous aider à trouver des événements " +
                 "ou consulter vos réservations. Que souhaitez-vous savoir ?");
+    }
+
+    private static String normalize(String input) {
+        String decomposed = Normalizer.normalize(input.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{M}+", "");
     }
 
     private static boolean contains(String text, String... keywords) {

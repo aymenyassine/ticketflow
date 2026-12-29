@@ -90,7 +90,7 @@ public class AssistantService {
 
             if (toolResult.success()) {
                 // Reformuler la réponse avec les données récupérées
-                finalReply = buildReplyWithToolData(llmResponse.text(), toolResult.data());
+                finalReply = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
                 toolUsed = true;
             } else {
                 // Outil refusé ou indisponible → réponse de repli
@@ -147,9 +147,127 @@ public class AssistantService {
         }
     }
 
-    private String buildReplyWithToolData(String llmText, Object toolData) {
+    private String buildReplyWithToolData(String llmText, String toolName, Object toolData) {
         if (toolData == null) return llmText;
-        // Formater les données récupérées sous forme lisible
-        return llmText + "\n\nDonnées récupérées : " + toolData;
+        Object payload = unwrapPayload(toolData);
+
+        if ("search_public_events".equals(toolName) && isPagedOrList(payload)) {
+            List<?> rawItems = extractRawList(payload);
+            if (rawItems.isEmpty()) {
+                return llmText + "\n\nAucun événement disponible pour le moment.";
+            }
+            StringBuilder sb = new StringBuilder(llmText).append("\n");
+            for (Object item : rawItems) {
+                if (item instanceof Map<?, ?> ev) {
+                    sb.append("\n• ").append(str(ev.get("title"), "Événement"));
+                    Object city = ev.get("city");
+                    if (city != null && !String.valueOf(city).isBlank()) {
+                        sb.append(" — ").append(city);
+                    }
+                    Object startsAt = ev.get("startsAt");
+                    if (startsAt != null) {
+                        sb.append(" | ").append(formatDate(String.valueOf(startsAt)));
+                    }
+                    Object price = ev.get("startingPrice");
+                    if (price != null) {
+                        sb.append(" | ").append(price).append(" MAD");
+                    }
+                    Object avail = ev.get("availability");
+                    if (avail != null) {
+                        sb.append(" (").append(translateAvailability(String.valueOf(avail))).append(")");
+                    }
+                } else if (item != null) {
+                    sb.append("\n• ").append(item);
+                }
+            }
+            return sb.toString();
+        }
+
+        if ("get_my_bookings".equals(toolName) && isPagedOrList(payload)) {
+            List<?> rawItems = extractRawList(payload);
+            if (rawItems.isEmpty()) {
+                return llmText + "\n\nVous n'avez aucune réservation pour le moment.";
+            }
+            StringBuilder sb = new StringBuilder(llmText).append("\n");
+            for (Object item : rawItems) {
+                if (item instanceof Map<?, ?> b) {
+                    sb.append("\n• ").append(str(b.get("eventTitle"), "Réservation"));
+                    Object qty = b.get("quantity");
+                    if (qty != null) {
+                        sb.append(" — ").append(qty).append(" billet(s)");
+                    }
+                    Object total = b.get("totalPrice");
+                    if (total != null) {
+                        sb.append(" | ").append(total).append(" MAD");
+                    }
+                    Object status = b.get("status");
+                    if (status != null) {
+                        sb.append(" | ").append(status);
+                    }
+                } else if (item != null) {
+                    sb.append("\n• ").append(item);
+                }
+            }
+            return sb.toString();
+        }
+
+        if (payload instanceof Map<?, ?> map) {
+            if ("get_public_event".equals(toolName)) {
+                return String.format("%s%s — %s | %s MAD (%s)",
+                        str(map.get("title"), "Événement"),
+                        map.get("city") != null ? " (" + map.get("city") + ")" : "",
+                        map.get("startsAt") != null ? formatDate(String.valueOf(map.get("startsAt"))) : "",
+                        str(map.get("price"), "0"),
+                        str(map.get("status"), ""));
+            }
+            if ("get_booking_status".equals(toolName)) {
+                return String.format("Réservation %s : %s (%s billet(s), %s MAD)",
+                        str(map.get("status"), ""),
+                        str(map.get("eventTitle"), ""),
+                        str(map.get("quantity"), "1"),
+                        str(map.get("totalPrice"), "0"));
+            }
+        }
+
+        return llmText + "\n\n" + payload;
+    }
+
+    private static Object unwrapPayload(Object toolData) {
+        if (toolData instanceof Map<?, ?> m && m.containsKey("data")) {
+            return m.get("data");
+        }
+        return toolData;
+    }
+
+    private static boolean isPagedOrList(Object payload) {
+        return (payload instanceof Map<?, ?> m && m.get("content") instanceof List<?>)
+                || payload instanceof List<?>;
+    }
+
+    private static List<?> extractRawList(Object payload) {
+        if (payload instanceof Map<?, ?> m && m.get("content") instanceof List<?> list) {
+            return list;
+        }
+        if (payload instanceof List<?> list) {
+            return list;
+        }
+        return List.of();
+    }
+
+    private static String formatDate(String iso) {
+        return iso.length() >= 16 ? iso.substring(0, 10) + " " + iso.substring(11, 16) : iso;
+    }
+
+    private static String translateAvailability(String avail) {
+        return switch (avail) {
+            case "AVAILABLE" -> "Disponible";
+            case "LIMITED" -> "Places limitées";
+            case "SOLD_OUT" -> "Complet";
+            default -> avail;
+        };
+    }
+
+    private static String str(Object v, String fallback) {
+        return v == null ? fallback : String.valueOf(v);
     }
 }

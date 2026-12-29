@@ -191,6 +191,32 @@ class AssistantControllerSecurityTest {
         assertThat(objectMapper.readTree(afterRevoke.body()).get("reply").asText()).contains("/link");
     }
 
+    @Test
+    void telegramWebhookRejectsVoiceExceedingDurationLimitCleanly() throws Exception {
+        long chatId = 1122334455L;
+        String payload = objectMapper.writeValueAsString(Map.of(
+                "update_id", updateSequence.incrementAndGet(),
+                "message", Map.of(
+                        "chat", Map.of("id", chatId),
+                        "voice", Map.of(
+                                "file_id", "voice-file-too-long",
+                                "duration", 61,
+                                "mime_type", "audio/ogg",
+                                "file_size", 102400))));
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/assistant/telegram/webhook"))
+                .header("Content-Type", "application/json")
+                .header("X-Telegram-Bot-Api-Secret-Token", "test-telegram-secret")
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+
+        HttpResponse<String> res = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode json = objectMapper.readTree(res.body());
+        assertThat(json.get("toolUsed").asBoolean()).isFalse();
+        assertThat(json.get("reply").asText()).contains("limite autorisée");
+    }
+
     private HttpResponse<String> postWebhook(long chatId, String text, String secret) throws Exception {
         String payload = objectMapper.writeValueAsString(Map.of(
                 "update_id", updateSequence.incrementAndGet(),

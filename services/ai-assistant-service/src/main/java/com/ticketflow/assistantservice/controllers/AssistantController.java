@@ -50,6 +50,8 @@ public class AssistantController {
     private final TelegramLinkService telegramLinkService;
     private final String telegramWebhookSecret;
     private final TelegramBotClient telegramBotClient;
+    private final int maxVoiceDurationSeconds;
+    private final long maxVoiceBytes;
     private final ConcurrentHashMap<Long, Long> processedUpdates = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RateWindow> webhookRate = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RateWindow> linkGenerationRate = new ConcurrentHashMap<>();
@@ -63,11 +65,15 @@ public class AssistantController {
             AssistantService assistantService,
             TelegramLinkService telegramLinkService,
             TelegramBotClient telegramBotClient,
-            @Value("${ticketflow.assistant.telegram.webhook-secret:}") String telegramWebhookSecret) {
+            @Value("${ticketflow.assistant.telegram.webhook-secret:}") String telegramWebhookSecret,
+            @Value("${ticketflow.assistant.telegram.max-voice-duration-seconds:60}") int maxVoiceDurationSeconds,
+            @Value("${ticketflow.assistant.telegram.max-voice-bytes:2097152}") long maxVoiceBytes) {
         this.assistantService = assistantService;
         this.telegramLinkService = telegramLinkService;
         this.telegramBotClient = telegramBotClient;
         this.telegramWebhookSecret = telegramWebhookSecret;
+        this.maxVoiceDurationSeconds = maxVoiceDurationSeconds;
+        this.maxVoiceBytes = maxVoiceBytes;
     }
 
     /**
@@ -141,9 +147,16 @@ public class AssistantController {
 
         if (update == null || update.message() == null || update.message().chat() == null
                 || update.updateId() == null || update.updateId() < 0
-                || update.message().chat().id() == null || update.message().text() == null
-                || update.message().text().isBlank()
-                || update.message().text().length() > MAX_MESSAGE_LENGTH) {
+                || update.message().chat().id() == null) {
+            return ResponseEntity.ok(new TelegramWebhookResponse(null, "", false, false, null));
+        }
+
+        String rawText = update.message().text();
+        TelegramUpdate.TelegramVoice voice = update.message().voice();
+        boolean hasText = rawText != null && !rawText.isBlank() && rawText.length() <= MAX_MESSAGE_LENGTH;
+        boolean hasVoice = voice != null && voice.fileId() != null && !voice.fileId().isBlank();
+
+        if (!hasText && !hasVoice) {
             return ResponseEntity.ok(new TelegramWebhookResponse(null, "", false, false, null));
         }
 
@@ -154,31 +167,34 @@ public class AssistantController {
         if (processedUpdates.putIfAbsent(update.updateId(), System.currentTimeMillis()) != null) {
             return ResponseEntity.ok(new TelegramWebhookResponse(chatId, "", false, false, null));
         }
-        String text = update.message().text().trim();
+
         String sessionId = TELEGRAM_SESSION_PREFIX + chatId;
 
-        if (text.startsWith("/link ") || text.startsWith("/start ")) {
-            String code = text.substring(text.indexOf(' ') + 1).trim();
-            Optional<TelegramLinkService.LinkedAccount> linked = telegramLinkService.completeLink(code, chatId);
-            if (linked.isPresent()) {
-                assistantService.evictSession(sessionId);
+        if (hasText) {
+            String text = rawText.trim();
+            if (text.startsWith("/link ") || text.startsWith("/start ")) {
+                String code = text.substring(text.indexOf(' ') + 1).trim();
+                Optional<TelegramLinkService.LinkedAccount> linked = telegramLinkService.completeLink(code, chatId);
+                if (linked.isPresent()) {
+                    assistantService.evictSession(sessionId);
+                    TelegramWebhookResponse response = new TelegramWebhookResponse(
+                            chatId,
+                            "Votre compte TicketFlow est maintenant lié à cette conversation Telegram.",
+                            true,
+                            false,
+                            null);
+                    telegramBotClient.sendMessage(chatId, response.reply());
+                    return ResponseEntity.ok(response);
+                }
                 TelegramWebhookResponse response = new TelegramWebhookResponse(
                         chatId,
-                        "Votre compte TicketFlow est maintenant lié à cette conversation Telegram.",
-                        true,
+                        "Code de liaison invalide ou expiré. Veuillez générer un nouveau code depuis votre espace TicketFlow.",
+                        false,
                         false,
                         null);
                 telegramBotClient.sendMessage(chatId, response.reply());
                 return ResponseEntity.ok(response);
             }
-            TelegramWebhookResponse response = new TelegramWebhookResponse(
-                    chatId,
-                    "Code de liaison invalide ou expiré. Veuillez générer un nouveau code depuis votre espace TicketFlow.",
-                    false,
-                    false,
-                    null);
-            telegramBotClient.sendMessage(chatId, response.reply());
-            return ResponseEntity.ok(response);
         }
 
         Optional<TelegramLinkService.LinkedAccount> linkedAccount = telegramLinkService.getLinkedAccount(chatId);
@@ -186,7 +202,7 @@ public class AssistantController {
         String ownerSubject = isLinked ? linkedAccount.get().ownerSubject() : sessionId;
         String bearerToken = isLinked ? linkedAccount.get().bearerToken() : null;
 
-        if ("/reset".equalsIgnoreCase(text)) {
+        if (hasText && "/reset".equalsIgnoreCase(rawText.trim())) {
             assistantService.resetSession(sessionId, ownerSubject);
             TelegramWebhookResponse response = new TelegramWebhookResponse(
                     chatId,
@@ -199,11 +215,42 @@ public class AssistantController {
         }
 
         UUID correlationId = parseCorrelationId(correlationIdHeader);
-        AssistantResponse response = assistantService.chat(
-                new AssistantRequest(text, sessionId),
-                ownerSubject,
-                bearerToken,
-                correlationId);
+        AssistantResponse response;
+
+        if (!hasText && hasVoice) {
+            if ((voice.duration() != null && voice.duration() > maxVoiceDurationSeconds)
+                    || (voice.fileSize() != null && voice.fileSize() > maxVoiceBytes)) {
+                String limitMsg = String.format(
+                        "Le message vocal dépasse la limite autorisée (%ds / %d Mo max).",
+                        maxVoiceDurationSeconds,
+                        Math.max(1L, maxVoiceBytes / (1024L * 1024L)));
+                TelegramWebhookResponse limitResponse = new TelegramWebhookResponse(
+                        chatId, limitMsg, isLinked, false, null);
+                telegramBotClient.sendMessage(chatId, limitResponse.reply());
+                return ResponseEntity.ok(limitResponse);
+            }
+
+            Optional<byte[]> audioBytes = telegramBotClient.downloadVoice(voice.fileId(), maxVoiceBytes);
+            if (audioBytes.isEmpty()) {
+                TelegramWebhookResponse downloadErr = new TelegramWebhookResponse(
+                        chatId,
+                        "Impossible de récupérer le message vocal. Veuillez réessayer ou envoyer un message texte.",
+                        isLinked,
+                        false,
+                        null);
+                telegramBotClient.sendMessage(chatId, downloadErr.reply());
+                return ResponseEntity.ok(downloadErr);
+            }
+
+            response = assistantService.chatAudio(
+                    audioBytes.get(), voice.mimeType(), sessionId, ownerSubject, bearerToken, correlationId);
+        } else {
+            response = assistantService.chat(
+                    new AssistantRequest(rawText.trim(), sessionId),
+                    ownerSubject,
+                    bearerToken,
+                    correlationId);
+        }
 
         String reply = response.reply();
         if (!isLinked && !response.toolUsed() && IDENTITY_REQUIRED_MSG.equals(reply)) {

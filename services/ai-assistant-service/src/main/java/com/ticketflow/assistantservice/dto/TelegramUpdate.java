@@ -11,10 +11,22 @@ public record TelegramUpdate(
 ) {
     public record TelegramMessage(
             TelegramChat chat,
-            String text
-    ) {}
+            String text,
+            TelegramVoice voice
+    ) {
+        public TelegramMessage(TelegramChat chat, String text) {
+            this(chat, text, null);
+        }
+    }
 
     public record TelegramChat(
             Long id
+    ) {}
+
+    public record TelegramVoice(
+            @JsonProperty("file_id") String fileId,
+            Integer duration,
+            @JsonProperty("mime_type") String mimeType,
+            @JsonProperty("file_size") Long fileSize
     ) {}
 }

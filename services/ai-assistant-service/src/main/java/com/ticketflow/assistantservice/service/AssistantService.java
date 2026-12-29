@@ -70,45 +70,25 @@ public class AssistantService {
             String bearerToken,
             UUID correlationId) {
 
-        // 1 — Récupérer ou créer la session TTL
         ConversationSession session = sessionStore.getOrCreate(request.sessionId(), ownerSubject);
-
-        // 2 — Appeler le LLM avec l'historique (sans données sensibles)
         LlmResponse llmResponse = callLlmWithFallback(session, request.message());
+        return processLlmResponse(session, request.message(), llmResponse, ownerSubject, bearerToken, correlationId);
+    }
 
-        // 3 — Si le LLM suggère un outil, appliquer la politique et appeler MCP
-        String finalReply;
-        boolean toolUsed = false;
-        String toolName  = null;
+    /**
+     * Traite un message vocal (audio) dans le contexte de la session de l'utilisateur.
+     */
+    public AssistantResponse chatAudio(
+            byte[] audioBytes,
+            String mimeType,
+            String sessionId,
+            String ownerSubject,
+            String bearerToken,
+            UUID correlationId) {
 
-        if (llmResponse.toolSuggested()) {
-            toolName = llmResponse.suggestedTool();
-            McpTool.ToolResult toolResult = mcpClient.invoke(
-                    new McpTool.ToolCall(toolName, Map.of(), bearerToken),
-                    ownerSubject,
-                    correlationId);
-
-            if (toolResult.success()) {
-                // Reformuler la réponse avec les données récupérées
-                finalReply = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
-                toolUsed = true;
-            } else {
-                // Outil refusé ou indisponible → réponse de repli
-                finalReply = toolResult.errorMessage() != null
-                        && toolResult.errorMessage().contains("not available")
-                        ? FALLBACK_MCP
-                        : toolResult.errorMessage();
-                toolName = null;
-            }
-        } else {
-            finalReply = llmResponse.text();
-        }
-
-        // 4 — Enregistrer le tour dans la session (contenu non sensible uniquement)
-        session.addTurn(ConversationTurn.user(request.message()));
-        session.addTurn(ConversationTurn.assistant(finalReply));
-
-        return AssistantResponse.of(session.getSessionId(), finalReply, toolUsed, toolName);
+        ConversationSession session = sessionStore.getOrCreate(sessionId, ownerSubject);
+        LlmResponse llmResponse = callLlmAudioWithFallback(session, audioBytes, mimeType);
+        return processLlmResponse(session, "[Message vocal]", llmResponse, ownerSubject, bearerToken, correlationId);
     }
 
     // =========================================================================
@@ -135,6 +115,49 @@ public class AssistantService {
     // Helpers privés
     // =========================================================================
 
+    private AssistantResponse processLlmResponse(
+            ConversationSession session,
+            String userTurnLabel,
+            LlmResponse llmResponse,
+            String ownerSubject,
+            String bearerToken,
+            UUID correlationId) {
+
+        String finalReply;
+        boolean toolUsed = false;
+        String toolName = null;
+
+        if (llmResponse.toolSuggested()) {
+            toolName = llmResponse.suggestedTool();
+            Map<String, Object> args = llmResponse.arguments() != null ? llmResponse.arguments() : Map.of();
+            McpTool.ToolResult toolResult = mcpClient.invoke(
+                    new McpTool.ToolCall(toolName, args, bearerToken),
+                    ownerSubject,
+                    correlationId);
+
+            if (toolResult.success()) {
+                String fallbackFormatted = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
+                String summarized = llmClient.summarizeToolResult(
+                        userTurnLabel, toolName, toolResult.data(), fallbackFormatted);
+                finalReply = (summarized != null && !summarized.isBlank()) ? summarized : fallbackFormatted;
+                toolUsed = true;
+            } else {
+                finalReply = toolResult.errorMessage() != null
+                        && toolResult.errorMessage().contains("not available")
+                        ? FALLBACK_MCP
+                        : toolResult.errorMessage();
+                toolName = null;
+            }
+        } else {
+            finalReply = llmResponse.text();
+        }
+
+        session.addTurn(ConversationTurn.user(userTurnLabel));
+        session.addTurn(ConversationTurn.assistant(finalReply));
+
+        return AssistantResponse.of(session.getSessionId(), finalReply, toolUsed, toolName);
+    }
+
     private LlmResponse callLlmWithFallback(ConversationSession session, String userInput) {
         try {
             List<LlmMessage> history = session.getTurns().stream()
@@ -143,6 +166,16 @@ public class AssistantService {
             return llmClient.complete(history, userInput);
         } catch (Exception ex) {
             log.error("LLM unavailable sessionId={} error={}", session.getSessionId(), ex.getMessage());
+            return LlmResponse.text(FALLBACK_LLM);
+        }
+    }
+
+    private LlmResponse callLlmAudioWithFallback(
+            ConversationSession session, byte[] audioBytes, String mimeType) {
+        try {
+            return llmClient.completeAudio(audioBytes, mimeType);
+        } catch (Exception ex) {
+            log.error("LLM audio unavailable sessionId={} error={}", session.getSessionId(), ex.getMessage());
             return LlmResponse.text(FALLBACK_LLM);
         }
     }

@@ -50,6 +50,8 @@ docs/
 !services/ticket-service/src/test/**
 !services/mcp-server/src/test/
 !services/mcp-server/src/test/**
+!services/ai-assistant-service/src/test/
+!services/ai-assistant-service/src/test/**
 /tests/
 *.http
 /tester_*.py

@@ -10,6 +10,7 @@ import com.ticketflow.paymentservice.entities.PaymentAttempt;
 import com.ticketflow.paymentservice.entities.PaymentOutboxEvent;
 import com.ticketflow.paymentservice.entities.PaymentStatus;
 import com.ticketflow.paymentservice.entities.Refund;
+import com.ticketflow.paymentservice.entities.RefundStatus;
 import com.ticketflow.paymentservice.entities.WebhookDelivery;
 import com.ticketflow.paymentservice.events.PaymentFailedEvent;
 import com.ticketflow.paymentservice.events.PaymentRefundedEvent;
@@ -216,6 +217,12 @@ public class PaymentService {
 
     @Transactional
     public RefundResponse compensateRefund(UUID paymentId, String reason, String idempotencyKey, UUID correlationId) {
+        return compensateRefund(paymentId, null, reason, idempotencyKey, correlationId);
+    }
+
+    @Transactional
+    public RefundResponse compensateRefund(
+            UUID paymentId, BigDecimal requestedAmount, String reason, String idempotencyKey, UUID correlationId) {
         String effectiveKey = (idempotencyKey == null || idempotencyKey.isBlank())
                 ? "saga-refund-" + paymentId
                 : idempotencyKey.trim();
@@ -231,10 +238,22 @@ public class PaymentService {
             throw new BusinessRuleException("Only a SUCCEEDED payment can be refunded");
         }
 
+        BigDecimal alreadyRefunded = refundRepo.findByPaymentAttemptIdOrderByCreatedAtDesc(paymentId).stream()
+                .filter(r -> r.getStatus() == RefundStatus.SUCCEEDED)
+                .map(Refund::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal remaining = attempt.getAmount().subtract(alreadyRefunded);
+        BigDecimal refundAmount = (requestedAmount != null && requestedAmount.signum() > 0)
+                ? requestedAmount
+                : remaining;
+        if (refundAmount.signum() <= 0 || refundAmount.compareTo(remaining) > 0) {
+            throw new BusinessRuleException("Refund amount exceeds remaining refundable payment amount");
+        }
+
         String effectiveReason = (reason == null || reason.isBlank()) ? "SAGA_COMPENSATION" : reason.trim();
         Refund refund = new Refund(
                 attempt.getId(),
-                attempt.getAmount(),
+                refundAmount,
                 attempt.getCurrency(),
                 effectiveReason,
                 effectiveKey);
@@ -252,7 +271,8 @@ public class PaymentService {
                         attempt.getBookingId(),
                         saved.getAmount(),
                         saved.getCurrency(),
-                        saved.getReason()));
+                        saved.getReason(),
+                        attempt.getCustomerId()));
 
         return RefundResponse.from(saved);
     }
@@ -263,17 +283,31 @@ public class PaymentService {
             String eventType,
             UUID bookingId,
             UUID correlationId) {
+        return handleBookingCompensationEvent(eventId, eventType, bookingId, null, correlationId);
+    }
+
+    @Transactional
+    public boolean handleBookingCompensationEvent(
+            UUID eventId,
+            String eventType,
+            UUID bookingId,
+            BigDecimal refundAmount,
+            UUID correlationId) {
         if (!sagaClaim.claim(eventId, eventType)) return false;
 
-        if ("BookingCancelled".equals(eventType) || "BookingExpired".equals(eventType)) {
+        if ("BookingCancelled".equals(eventType)
+                || "BookingExpired".equals(eventType)
+                || "BookingTicketsCancelled".equals(eventType)) {
             List<PaymentAttempt> attempts = paymentRepo.findByBookingIdOrderByCreatedAtDesc(bookingId);
             for (PaymentAttempt attempt : attempts) {
                 if (attempt.getStatus() == PaymentStatus.SUCCEEDED) {
                     compensateRefund(
                             attempt.getId(),
+                            refundAmount,
                             "SAGA_" + eventType,
                             "saga-" + eventId,
                             correlationId);
+                    break;
                 }
             }
         }

@@ -22,8 +22,8 @@ export function customerReturn(value: string | null) {
 }
 
 function safeReturn(value: string | null): string {
-  if (value && /^\/admin\/(?:events(?:\/new|\/[a-zA-Z0-9-]+\/edit)?|reports)$/.test(value)) return value;
-  if (value === '/catalog') return value;
+  if (value && /^\/admin\/(?:events(?:\/new|\/[a-zA-Z0-9-]+\/edit)?|reports|users|ops)$/.test(value)) return value;
+  if (value === '/staff/scan' || value === '/catalog') return value;
   return customerReturn(value);
 }
 
@@ -115,7 +115,11 @@ export class LoginComponent {
       if (pending.explicitReturn === false || (pending.explicitReturn == null && !pending.returnTo)) {
         this.returnTo = this.auth.hasAnyRole(['CLIENT'])
           ? '/catalog'
-          : this.auth.hasAnyRole(['ORGANISATEUR', 'ADMIN']) ? '/admin/events' : '/catalog';
+          : this.auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])
+            ? '/admin/events'
+            : this.auth.hasAnyRole(['STAFF'])
+              ? '/staff/scan'
+              : '/catalog';
       }
       await this.router.navigateByUrl(this.returnTo, { replaceUrl: true });
     } catch {

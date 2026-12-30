@@ -15,4 +15,11 @@ public class TicketInternalController {
     public TicketService.Usage usage(@PathVariable UUID bookingId) {
         return service.usage(bookingId);
     }
+
+    @PostMapping("/internal/v1/bookings/{bookingId}/tickets/cancel")
+    public TicketService.CancelTicketsResult cancelTickets(
+            @PathVariable UUID bookingId,
+            @RequestBody TicketService.CancelTicketsRequest request) {
+        return service.cancelTickets(bookingId, request == null ? null : request.ticketIds());
+    }
 }

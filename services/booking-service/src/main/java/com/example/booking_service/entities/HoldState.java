@@ -27,8 +27,9 @@ public enum HoldState {
             case REQUESTED -> Set.of(HELD, RELEASE_PENDING, REJECTED);
             case HELD -> Set.of(COMMITTING, RELEASE_PENDING);
             case COMMITTING -> Set.of(COMMITTED, RELEASE_PENDING);
+            case COMMITTED -> Set.of(RELEASE_PENDING);
             case RELEASE_PENDING -> Set.of(RELEASED, EXPIRED, REJECTED, FAILED);
-            case COMMITTED, RELEASED, EXPIRED, REJECTED, FAILED -> Set.<HoldState>of();
+            case RELEASED, EXPIRED, REJECTED, FAILED -> Set.<HoldState>of();
         }).contains(next);
     }
 }

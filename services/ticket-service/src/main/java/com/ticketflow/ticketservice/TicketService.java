@@ -75,6 +75,50 @@ public class TicketService {
         return new Verification(ticket.id(), now);
     }
 
+    public record CancelTicketsRequest(List<UUID> ticketIds) {}
+    public record CancelledTicket(UUID ticketId, UUID bookingLineId) {}
+    public record CancelTicketsResult(UUID bookingId, List<CancelledTicket> cancelledTickets, int remainingValidCount) {}
+
+    @Transactional
+    public CancelTicketsResult cancelTickets(UUID bookingId, List<UUID> ticketIds) {
+        if (ticketIds == null || ticketIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ticketIds must not be empty");
+        }
+        List<Ticket> all = tickets.byBooking(bookingId);
+        if (all.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No tickets found for booking");
+        }
+        Map<UUID, Ticket> byId = new HashMap<>();
+        for (Ticket ticket : all) {
+            byId.put(ticket.id(), ticket);
+        }
+        List<UUID> distinctIds = ticketIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ticketIds must not be empty");
+        }
+        List<Ticket> toCancel = new ArrayList<>();
+        for (UUID tid : distinctIds) {
+            Ticket ticket = byId.get(tid);
+            if (ticket == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ticket does not belong to this booking: " + tid);
+            }
+            if (ticket.status() == TicketStatus.USED) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A used ticket cannot be cancelled: " + tid);
+            }
+            if (ticket.status() == TicketStatus.VALID) {
+                toCancel.add(ticket);
+            }
+        }
+        if (!toCancel.isEmpty()) {
+            tickets.cancelSpecific(bookingId, toCancel.stream().map(Ticket::id).toList());
+        }
+        int remainingValid = tickets.countValid(bookingId);
+        List<CancelledTicket> cancelled = toCancel.stream()
+                .map(t -> new CancelledTicket(t.id(), t.bookingLineId()))
+                .toList();
+        return new CancelTicketsResult(bookingId, cancelled, remainingValid);
+    }
+
     public record Usage(UUID bookingId, boolean anyUsed, int usedCount) {}
 
     public Usage usage(UUID booking) {

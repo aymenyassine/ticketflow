@@ -4,12 +4,14 @@ import com.ticketflow.paymentservice.service.PaymentService;
 import com.ticketflow.kafka.consumer.DomainEventReader;
 import com.ticketflow.kafka.exceptions.InvalidEventException;
 import com.ticketflow.paymentservice.exceptions.BusinessRuleException;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.kafka.annotation.BackOff;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 @Component
 @ConditionalOnProperty(name = "ticketflow.payment-saga.enabled", havingValue = "true", matchIfMissing = true)
@@ -33,10 +35,32 @@ public class BookingSagaCompensationConsumer {
     public void onBookingEvent(String message) {
         var event = reader.read(message);
         try (var ignored = DomainEventReader.correlationScope(event)) {
-            if (!"BookingCancelled".equals(event.eventType()) && !"BookingExpired".equals(event.eventType())) return;
+            if (!"BookingCancelled".equals(event.eventType())
+                    && !"BookingExpired".equals(event.eventType())
+                    && !"BookingTicketsCancelled".equals(event.eventType())) {
+                return;
+            }
             UUID bookingId = UUID.fromString(event.payload().path("bookingId").asString());
-            paymentService.handleBookingCompensationEvent(event.eventId(), event.eventType(), bookingId, event.correlationId());
+            BigDecimal refundAmount = readDecimal(event.payload().path("refundAmount"));
+            if (refundAmount != null && refundAmount.signum() > 0) {
+                paymentService.handleBookingCompensationEvent(
+                        event.eventId(), event.eventType(), bookingId, refundAmount, event.correlationId());
+            } else {
+                paymentService.handleBookingCompensationEvent(
+                        event.eventId(), event.eventType(), bookingId, event.correlationId());
+            }
         }
     }
 
+    private static BigDecimal readDecimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) return null;
+        if (node.isNumber()) return node.decimalValue();
+        String text = node.asString(null);
+        if (text == null || text.isBlank()) return null;
+        try {
+            return new BigDecimal(text.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
 }

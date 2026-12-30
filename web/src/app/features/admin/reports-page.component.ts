@@ -167,29 +167,37 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
                 [message]="uiMessage(messages.reportsCapacityEmptyMessage)"
               />
             } @else {
-              <div class="table-wrapper">
-                <table class="reports-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">{{ uiMessage(messages.reportsTableEvent) }}</th>
-                      <th scope="col">{{ uiMessage(messages.reportsTableCapacity) }}</th>
-                      <th scope="col">{{ uiMessage(messages.reportsTableReserved) }}</th>
-                      <th scope="col">{{ uiMessage(messages.reportsTableAvailable) }}</th>
-                      <th scope="col">{{ uiMessage(messages.reportsTableOccupancy) }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (line of capacity.events; track line.eventId) {
-                      <tr>
-                        <td class="cell-title">{{ line.eventTitle }}</td>
-                        <td>{{ line.totalSeats }}</td>
-                        <td>{{ line.reservedSeats }}</td>
-                        <td>{{ line.availableSeats }}</td>
-                        <td class="cell-rate">{{ formatRate(line.occupancyRate) }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
+              <div class="table-wrapper capacity-cards-grid">
+                @for (line of capacity.events; track line.eventId) {
+                  <article class="capacity-card">
+                    <div class="capacity-card__head">
+                      <h3 class="cell-title">{{ line.eventTitle }}</h3>
+                      <span class="capacity-card__rate">{{ formatRate(line.occupancyRate) }}</span>
+                    </div>
+
+                    <div class="capacity-bar" aria-hidden="true">
+                      <div
+                        class="capacity-bar__fill"
+                        [style.width.%]="line.occupancyRate > 100 ? 100 : (line.occupancyRate < 0 ? 0 : line.occupancyRate)"
+                      ></div>
+                    </div>
+
+                    <div class="capacity-card__stats">
+                      <div>
+                        <span>{{ uiMessage(messages.reportsTableCapacity) }}</span>
+                        <strong>{{ line.totalSeats }}</strong>
+                      </div>
+                      <div>
+                        <span>{{ uiMessage(messages.reportsTableReserved) }}</span>
+                        <strong>{{ line.reservedSeats }}</strong>
+                      </div>
+                      <div>
+                        <span>{{ uiMessage(messages.reportsTableAvailable) }}</span>
+                        <strong>{{ line.availableSeats }}</strong>
+                      </div>
+                    </div>
+                  </article>
+                }
               </div>
             }
           </section>
@@ -335,47 +343,93 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       color: #b45309;
     }
 
-    .table-wrapper {
-      max-width: 100%;
-      overflow-x: auto;
+    .table-wrapper.capacity-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+      gap: 1.1rem;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      padding: 0;
+      overflow: visible;
+    }
+
+    .capacity-card {
+      display: grid;
+      gap: 0.85rem;
+      padding: 1.2rem;
       background: var(--surface-card, #ffffff);
-      border: 1px solid var(--border-color, #d8dee9);
-      border-radius: 0.75rem;
+      border: 1px solid var(--border-color, #e1dfe8);
+      border-top: 4px solid var(--brand-primary, #6034dc);
+      border-radius: 1.15rem;
+      box-shadow: var(--shadow-soft, 0 8px 24px rgba(32, 22, 60, 0.06));
     }
 
-    .reports-table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-      font-size: 0.92rem;
-    }
-
-    .reports-table th,
-    .reports-table td {
-      padding: 0.85rem 1rem;
-      border-bottom: 1px solid #e2e8f0;
-      vertical-align: middle;
-    }
-
-    .reports-table th {
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-secondary, #475569);
-      background: #f8fafc;
-    }
-
-    .reports-table tbody tr:last-child td {
-      border-bottom: none;
+    .capacity-card__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.6rem;
     }
 
     .cell-title {
-      font-weight: 600;
-      color: var(--text-primary, #0f172a);
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 750;
+      color: var(--text-primary, #191625);
     }
 
-    .cell-rate {
-      font-weight: 600;
+    .capacity-card__rate {
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      background: #14111d;
+      color: #c6f46c;
+      font-size: 0.78rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .capacity-bar {
+      height: 0.5rem;
+      border-radius: 999px;
+      background: #ece8f6;
+      overflow: hidden;
+    }
+
+    .capacity-bar__fill {
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #6034dc, #a449ed);
+    }
+
+    .capacity-card__stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+
+    .capacity-card__stats > div {
+      padding: 0.5rem 0.6rem;
+      border-radius: 0.75rem;
+      background: #f6f4fb;
+      border: 1px solid #eae5f5;
+      text-align: center;
+    }
+
+    .capacity-card__stats span {
+      display: block;
+      font-size: 0.67rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #6b6380;
+    }
+
+    .capacity-card__stats strong {
+      display: block;
+      margin-top: 0.12rem;
+      font-size: 0.95rem;
+      color: #191625;
+      font-variant-numeric: tabular-nums;
     }
   `,
 })

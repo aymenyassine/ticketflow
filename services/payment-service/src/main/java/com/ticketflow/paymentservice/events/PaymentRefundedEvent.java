@@ -9,5 +9,10 @@ public record PaymentRefundedEvent(
         UUID bookingId,
         BigDecimal amount,
         String currency,
-        String reason) {
+        String reason,
+        Long customerId) {
+    public PaymentRefundedEvent(
+            UUID refundId, UUID paymentId, UUID bookingId, BigDecimal amount, String currency, String reason) {
+        this(refundId, paymentId, bookingId, amount, currency, reason, null);
+    }
 }

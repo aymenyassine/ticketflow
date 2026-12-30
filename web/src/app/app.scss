@@ -14,3 +14,40 @@
 @media (max-width: 900px) {
   .app-nav::before { display: none; }
 }
+
+.assistant-fab {
+  position: fixed;
+  right: 1.35rem;
+  bottom: 1.35rem;
+  z-index: 950;
+  padding: 0.8rem 1.25rem;
+  border-radius: 999px;
+  border: 1px solid rgb(198 244 108 / 0.45);
+  background: #14111d;
+  color: #c6f46c;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.9rem;
+  cursor: pointer;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.35);
+}
+
+.assistant-fab:hover {
+  background: #1d182b;
+  transform: translateY(-2px);
+}
+
+.assistant-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 940;
+  background: transparent;
+}
+
+.assistant-popup {
+  position: fixed;
+  right: 1.35rem;
+  bottom: 1.35rem;
+  z-index: 950;
+  width: min(440px, calc(100vw - 2rem));
+}

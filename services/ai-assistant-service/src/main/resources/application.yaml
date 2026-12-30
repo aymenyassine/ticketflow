@@ -1,6 +1,13 @@
 spring:
   application:
     name: ai-assistant-service
+  autoconfigure:
+    # Seul le modèle de dialogue est utilisé : ces configurations exigent une clé au démarrage.
+    exclude:
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageAutoConfiguration
   datasource:
     url: ${ASSISTANT_DB_URL:jdbc:h2:file:./data/ai-assistant;AUTO_SERVER=TRUE}
     username: ${ASSISTANT_DB_USERNAME:sa}
@@ -11,6 +18,18 @@ spring:
       mode: always
   config:
     import: optional:configserver:http://localhost:8888
+  ai:
+    # Activé par SpringAiActivation si le provider est "gemini" et si la clé est fournie.
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:}
+        chat:
+          model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+          temperature: 0.2
+          max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:1024}
+    tools:
+      limits:
+        max-total-tool-calls: 10
   cloud:
     config:
       label: main
@@ -45,7 +64,13 @@ management:
 # TF-029 — Configuration de l'assistant
 ticketflow:
   assistant:
-    # LLM provider : "stub" (défaut), "openai" ou "gemini"
+    # Longueur maximale d'un message sur /chat et /recommendations (400 au-delà)
+    max-message-length: 1000
+    # Appels au modèle par utilisateur et par minute (429 au-delà)
+    requests-per-minute: 10
+    # Fenêtre glissante de la mémoire de conversation
+    memory-messages: 10
+    # LLM provider : "stub" (défaut), "openai" ou "gemini" (Spring AI, voir spring.ai)
     llm:
       provider: ${ASSISTANT_LLM_PROVIDER:stub}
       openai:
@@ -55,10 +80,8 @@ ticketflow:
         connect-timeout-ms: ${ASSISTANT_LLM_CONNECT_TIMEOUT_MS:2000}
         read-timeout-ms: ${ASSISTANT_LLM_READ_TIMEOUT_MS:10000}
       gemini:
-        api-key: ${GEMINI_API_KEY:}
-        model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
-        base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
-        connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:2000}
+        # Vide = adresse officielle. Sans suffixe de version, ajouté par le SDK Google.
+        base-url: ${GEMINI_BASE_URL:}
         read-timeout-ms: ${GEMINI_READ_TIMEOUT_MS:8000}
     # MCP server cible (TF-028)
     mcp:

@@ -115,7 +115,9 @@ public class McpClient {
         // 3. Appel effectif
         Instant start = Instant.now();
         try {
-            Object result = httpGateway.call(toolName, call.arguments(), call.delegatedIdentity());
+            // Le catalogue est public : y joindre un jeton expiré ferait échouer la recherche.
+            String identity = personalTools.contains(toolName) ? call.delegatedIdentity() : null;
+            Object result = httpGateway.call(toolName, call.arguments(), identity);
             long durationMs = Duration.between(start, Instant.now()).toMillis();
             auditLog.add(ToolInvocationAudit.allowed(correlationId, toolName, actorSubject, durationMs));
             log.info("MCP tool ok correlationId={} tool={} actor={} durationMs={}",
@@ -125,8 +127,9 @@ public class McpClient {
             long durationMs = Duration.between(start, Instant.now()).toMillis();
             auditLog.add(ToolInvocationAudit.denied(
                     correlationId, toolName, actorSubject, "tool invocation failed: " + ex.getClass().getSimpleName()));
+            // Pas de ex.getMessage() : RestClient y recopie le corps de la réponse.
             log.error("MCP tool error correlationId={} tool={} error={}",
-                    correlationId, toolName, ex.getMessage());
+                    correlationId, toolName, ex.getClass().getSimpleName());
             return McpTool.ToolResult.error(toolName, "Tool temporarily unavailable");
         }
     }

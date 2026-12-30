@@ -1,6 +1,6 @@
 package com.ticketflow.assistantservice.llm;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 import java.text.Normalizer;
@@ -8,16 +8,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * TF-029 — Implémentation stub du LLM (active par défaut si aucun provider configuré).
+ * TF-029 — Implémentation stub du LLM (par défaut, et repli de Gemini sans clé ou en panne).
  *
  * <p>Détecte des mots-clés dans la question pour suggérer l'outil MCP approprié.
  * Ne prend jamais de décision d'autorisation.
  */
 @Component
-@ConditionalOnProperty(
-        name  = "ticketflow.assistant.llm.provider",
-        havingValue = "stub",
-        matchIfMissing = true)
+@ConditionalOnExpression("'${ticketflow.assistant.llm.provider:stub}' != 'openai'")
 public class StubLlmClient implements LlmClient {
 
     @Override

@@ -1,5 +1,6 @@
 package com.ticketflow.assistantservice;
 
+import com.ticketflow.assistantservice.ai.SpringAiAssistant;
 import com.ticketflow.assistantservice.dto.AssistantRequest;
 import com.ticketflow.assistantservice.dto.AssistantResponse;
 import com.ticketflow.assistantservice.llm.LlmClient;
@@ -13,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import java.util.List;
 import java.util.UUID;
@@ -36,13 +40,16 @@ class AssistantServiceTest {
     @Mock LlmClient llmClient;
     @Mock McpClient mcpClient;
 
+    private ChatMemory chatMemory;
     private ConversationSessionStore sessionStore;
     private AssistantService service;
 
     @BeforeEach
     void setUp() {
-        sessionStore = new ConversationSessionStore(600);
-        service = new AssistantService(sessionStore, llmClient, mcpClient);
+        chatMemory = MessageWindowChatMemory.builder().maxMessages(10).build();
+        sessionStore = new ConversationSessionStore(600, chatMemory);
+        service = new AssistantService(sessionStore, llmClient, mcpClient, chatMemory,
+                new StaticListableBeanFactory().getBeanProvider(SpringAiAssistant.class));
     }
 
     // =========================================================================
@@ -142,6 +149,9 @@ class AssistantServiceTest {
                 "user-sub-5", "Bearer tok", UUID.randomUUID());
 
         assertThat(r1.sessionId()).isEqualTo(r2.sessionId());
+        verify(llmClient).complete(List.of(
+                new LlmClient.LlmMessage("user", "Message 1"),
+                new LlmClient.LlmMessage("assistant", "Tour 1")), "Message 2");
     }
 
     // =========================================================================
@@ -156,14 +166,31 @@ class AssistantServiceTest {
         String sessionId = UUID.randomUUID().toString();
         service.chat(new AssistantRequest("Premier message", sessionId),
                 "user-sub-6", "Bearer tok", UUID.randomUUID());
+        String conversationId = sessionStore.getOrCreate(sessionId, "user-sub-6").conversationId();
+        assertThat(chatMemory.get(conversationId)).hasSize(2);
+
+        // Un autre utilisateur ne peut pas purger la session
+        service.resetSession(sessionId, "someone-else");
+        assertThat(chatMemory.get(conversationId)).hasSize(2);
 
         // Reset
         service.resetSession(sessionId, "user-sub-6");
 
         // La session est vide après reset
         var session = sessionStore.getOrCreate(sessionId, "user-sub-6");
-        assertThat(session.getTurns()).isEmpty();
+        assertThat(chatMemory.get(conversationId)).isEmpty();
         assertThat(session.isReset()).isTrue();
+    }
+
+    @Test
+    void expiredSessionsLoseTheirMemory() {
+        ConversationSessionStore expiring = new ConversationSessionStore(-1, chatMemory);
+        String conversationId = expiring.getOrCreate("old", "user-sub-8").conversationId();
+        chatMemory.add(conversationId, new org.springframework.ai.chat.messages.UserMessage("ancien"));
+
+        expiring.evictExpired();
+
+        assertThat(chatMemory.get(conversationId)).isEmpty();
     }
 
     // =========================================================================

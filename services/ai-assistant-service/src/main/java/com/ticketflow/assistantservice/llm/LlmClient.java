@@ -6,9 +6,8 @@ import java.util.Map;
 /**
  * TF-029 — Interface du fournisseur LLM.
  *
- * <p>Interchangeable : on peut brancher OpenAI, Gemini ou un stub de test
- * sans changer AssistantService. Le LLM n'est jamais l'autorité pour
- * autoriser une action.
+ * <p>Utilisée par le stub et le fournisseur compatible OpenAI. Gemini passe par
+ * {@code SpringAiAssistant}. Le LLM n'est jamais l'autorité pour autoriser une action.
  */
 public interface LlmClient {
 
@@ -26,13 +25,6 @@ public interface LlmClient {
      */
     default LlmResponse completeAudio(byte[] audioBytes, String mimeType) {
         return LlmResponse.text("La compréhension vocale nécessite un fournisseur LLM multimodal (Gemini).");
-    }
-
-    /**
-     * Synthétise une réponse naturelle à partir du résultat brut d'un outil MCP.
-     */
-    default String summarizeToolResult(String userQuery, String toolName, Object toolData, String fallbackFormatted) {
-        return fallbackFormatted;
     }
 
     record LlmMessage(String role, String content) {}

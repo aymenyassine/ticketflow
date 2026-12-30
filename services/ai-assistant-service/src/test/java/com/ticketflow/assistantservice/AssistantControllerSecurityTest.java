@@ -41,7 +41,10 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "spring.cloud.config.enabled=false",
                 "eureka.client.enabled=false",
                 "spring.datasource.url=jdbc:h2:mem:assistant-test;DB_CLOSE_DELAY=-1",
-                "ticketflow.assistant.telegram.webhook-secret=test-telegram-secret"
+                "ticketflow.assistant.telegram.webhook-secret=test-telegram-secret",
+                // Gemini demandé sans clé : le service démarre et répond avec le stub.
+                "ticketflow.assistant.llm.provider=gemini",
+                "spring.ai.google.genai.api-key="
         })
 class AssistantControllerSecurityTest {
 

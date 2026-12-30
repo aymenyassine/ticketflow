@@ -40,6 +40,9 @@ public class GatewaySecurity {
                     .pathMatchers("/event-service/api/v1/admin/events", "/event-service/api/v1/admin/events/**")
                         .hasAnyRole("ORGANISATEUR", "ADMIN")
                     .pathMatchers("/booking-service/api/v1/bookings", "/booking-service/api/v1/bookings/**").hasRole("CLIENT")
+                    // TF-031 — rapports organisateur et administrateur
+                    .pathMatchers("/booking-service/api/v1/reports", "/booking-service/api/v1/reports/**")
+                        .hasAnyRole("ORGANISATEUR", "ADMIN")
                     .pathMatchers("/payment-service/api/v1/payments/attempts",
                             "/payment-service/api/v1/payments/attempts/**").hasRole("CLIENT")
                     .pathMatchers(HttpMethod.GET, "/ticket-service/api/v1/tickets/me").hasRole("CLIENT")

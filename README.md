@@ -10,6 +10,17 @@ Instead of yet another e-commerce demo, it tackles problems that naturally
 require distributed-systems patterns: limited seat inventory, concurrent
 bookings, unreliable payment providers, and asynchronous notifications.
 
+## Équipe
+
+<p>
+  <a href="https://github.com/aymenyassine"><img src="https://github.com/aymenyassine.png?size=100" width="64" height="64" alt="aymenyassine" title="aymenyassine"></a>
+  <a href="https://github.com/FADWA673"><img src="https://github.com/FADWA673.png?size=100" width="64" height="64" alt="FADWA673" title="FADWA673"></a>
+  <a href="https://github.com/islych"><img src="https://github.com/islych.png?size=100" width="64" height="64" alt="islych" title="islych"></a>
+  <a href="https://github.com/adam-zaghi"><img src="https://github.com/adam-zaghi.png?size=100" width="64" height="64" alt="adam-zaghi" title="adam-zaghi"></a>
+  <a href="https://github.com/IsmailBoubarad"><img src="https://github.com/IsmailBoubarad.png?size=100" width="64" height="64" alt="IsmailBoubarad" title="IsmailBoubarad"></a>
+  <a href="https://github.com/BasmaAlami-ing"><img src="https://github.com/BasmaAlami-ing.png?size=100" width="64" height="64" alt="BasmaAlami-ing" title="BasmaAlami-ing"></a>
+</p>
+
 ## What you will learn
 
 - **Service discovery & routing**: Eureka and Spring Cloud Gateway

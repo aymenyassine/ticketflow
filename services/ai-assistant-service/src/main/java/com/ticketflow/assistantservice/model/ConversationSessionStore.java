@@ -1,5 +1,6 @@
 package com.ticketflow.assistantservice.model;
 
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -7,22 +8,27 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * TF-029 — Store en mémoire des sessions TTL.
  *
  * <p>Stockage in-process : pas de base de données, pas de tokens ni de données
- * de paiement. Un job périodique purge les sessions expirées.
+ * de paiement. Un job périodique purge les sessions expirées. Toute session purgée
+ * ou supprimée voit aussi sa conversation effacée de la {@link ChatMemory}.
  */
 @Component
 public class ConversationSessionStore {
 
     private final long ttlSeconds;
+    private final ChatMemory chatMemory;
     private final Map<String, ConversationSession> sessions = new ConcurrentHashMap<>();
 
     public ConversationSessionStore(
-            @Value("${ticketflow.assistant.session.ttl-seconds:600}") long ttlSeconds) {
+            @Value("${ticketflow.assistant.session.ttl-seconds:600}") long ttlSeconds,
+            ChatMemory chatMemory) {
         this.ttlSeconds = ttlSeconds;
+        this.chatMemory = chatMemory;
     }
 
     /**
@@ -34,7 +40,7 @@ public class ConversationSessionStore {
             ConversationSession existing = sessions.get(sessionId);
             if (existing != null) {
                 if (existing.isExpired()) {
-                    existing.purge();
+                    purge(existing);
                 }
                 if (!existing.getOwnerSubject().equals(ownerSubject)) {
                     // Sécurité : la session appartient à un autre utilisateur
@@ -61,7 +67,7 @@ public class ConversationSessionStore {
         }
         ConversationSession session = sessions.get(sessionId);
         if (session != null && session.getOwnerSubject().equals(ownerSubject)) {
-            session.purge();
+            purge(session);
         }
     }
 
@@ -70,7 +76,7 @@ public class ConversationSessionStore {
      */
     public void evict(String sessionId) {
         if (sessionId != null && !sessionId.isBlank()) {
-            sessions.remove(sessionId);
+            sessions.computeIfPresent(sessionId, (id, session) -> forget(session));
         }
     }
 
@@ -78,12 +84,28 @@ public class ConversationSessionStore {
         if (ownerSubject == null || ownerSubject.isBlank()) {
             return;
         }
-        sessions.entrySet().removeIf(entry -> ownerSubject.equals(entry.getValue().getOwnerSubject()));
+        removeWhere(session -> ownerSubject.equals(session.getOwnerSubject()));
     }
 
     /** Suppression périodique des sessions expirées. */
     @Scheduled(fixedDelayString = "${ticketflow.assistant.session.cleanup-ms:60000}")
     public void evictExpired() {
-        sessions.entrySet().removeIf(e -> e.getValue().isExpired());
+        removeWhere(ConversationSession::isExpired);
+    }
+
+    private void removeWhere(Predicate<ConversationSession> condition) {
+        sessions.keySet().forEach(id -> sessions.computeIfPresent(id,
+                (key, session) -> condition.test(session) ? forget(session) : session));
+    }
+
+    private void purge(ConversationSession session) {
+        chatMemory.clear(session.conversationId());
+        session.markReset();
+    }
+
+    /** Efface la conversation et renvoie null pour retirer la session de la map. */
+    private ConversationSession forget(ConversationSession session) {
+        chatMemory.clear(session.conversationId());
+        return null;
     }
 }

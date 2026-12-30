@@ -86,7 +86,7 @@ class McpClientIntegrationTest {
     @Test
     void publicToolCallsMcpEndpointWithoutAuthorizationHeader() {
         McpTool.ToolResult result = mcpClient.invoke(
-                new McpTool.ToolCall("search_public_events", Map.of("q", "jazz"), null),
+                new McpTool.ToolCall("search_public_events", Map.of("q", "jazz"), "Bearer user-jwt-token"),
                 "anon-user",
                 UUID.randomUUID());
 

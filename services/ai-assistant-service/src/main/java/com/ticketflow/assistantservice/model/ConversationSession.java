@@ -1,17 +1,14 @@
 package com.ticketflow.assistantservice.model;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 
 /**
  * TF-029 — Contexte de conversation avec TTL.
  *
  * <p>Chaque session appartient à un seul propriétaire (ownerSubject).
  * Elle expire après {@code ttlSeconds} secondes d'inactivité et peut être
- * purgée explicitement. Le contenu sensible (tokens, données de paiement)
- * n'est jamais stocké.
+ * purgée explicitement. Les messages sont dans la {@code ChatMemory} de Spring AI,
+ * sous {@link #conversationId()}.
  */
 public final class ConversationSession {
 
@@ -21,9 +18,6 @@ public final class ConversationSession {
 
     private volatile Instant expiresAt;
     private volatile boolean reset = false;
-
-    /** Messages de la conversation (rôle + contenu non sensible). */
-    private final List<ConversationTurn> turns = new ArrayList<>();
 
     public ConversationSession(String sessionId, String ownerSubject, long ttlSeconds) {
         this.sessionId    = sessionId;
@@ -39,6 +33,11 @@ public final class ConversationSession {
     public Instant getExpiresAt()   { return expiresAt; }
     public boolean isReset()        { return reset; }
 
+    /** Clé de mémoire propre à l'utilisateur et à la session. */
+    public String conversationId() {
+        return ownerSubject + "|" + sessionId;
+    }
+
     public boolean isExpired() {
         return Instant.now().isAfter(expiresAt);
     }
@@ -49,28 +48,8 @@ public final class ConversationSession {
         reset = false;
     }
 
-    /** Purge le contexte (demande utilisateur ou expiration). */
-    public synchronized void purge() {
-        turns.clear();
+    /** Signale la purge du contexte. La session reste ouverte mais vide : expiresAt ne change pas. */
+    synchronized void markReset() {
         reset = true;
-        // On ne réinitialise pas expiresAt — la session reste ouverte mais vide.
-    }
-
-    public synchronized void addTurn(ConversationTurn turn) {
-        turns.add(turn);
-        touch();
-    }
-
-    public synchronized List<ConversationTurn> getTurns() {
-        return Collections.unmodifiableList(turns);
-    }
-
-    public record ConversationTurn(String role, String content, Instant recordedAt) {
-        public static ConversationTurn user(String content) {
-            return new ConversationTurn("user", content, Instant.now());
-        }
-        public static ConversationTurn assistant(String content) {
-            return new ConversationTurn("assistant", content, Instant.now());
-        }
     }
 }

@@ -1,5 +1,6 @@
 package com.ticketflow.assistantservice.mcp;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,18 +23,27 @@ public class McpHttpGateway {
 
     private final RestClient restClient;
 
+    @Autowired
     public McpHttpGateway(
             @Value("${ticketflow.assistant.mcp.base-url:http://localhost:8088}") String mcpBaseUrl,
             @Value("${ticketflow.assistant.mcp.connect-timeout-ms:2000}") long connectTimeoutMs,
             @Value("${ticketflow.assistant.mcp.read-timeout-ms:5000}") long readTimeoutMs) {
+        this(RestClient.builder()
+                .baseUrl(mcpBaseUrl)
+                .requestFactory(requestFactory(connectTimeoutMs, readTimeoutMs)));
+    }
+
+    public McpHttpGateway(RestClient.Builder builder) {
+        this.restClient = builder
+                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .build();
+    }
+
+    private static SimpleClientHttpRequestFactory requestFactory(long connectTimeoutMs, long readTimeoutMs) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-        this.restClient = RestClient.builder()
-                .baseUrl(mcpBaseUrl)
-                .requestFactory(requestFactory)
-                .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                .build();
+        return requestFactory;
     }
 
     /**

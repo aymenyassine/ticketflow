@@ -2,10 +2,13 @@ package com.ticketflow.assistantservice.controllers;
 
 import com.ticketflow.assistantservice.dto.AssistantRequest;
 import com.ticketflow.assistantservice.dto.AssistantResponse;
+import com.ticketflow.assistantservice.dto.RecommendationRequest;
+import com.ticketflow.assistantservice.dto.Recommendations;
 import com.ticketflow.assistantservice.dto.TelegramLinkResponse;
 import com.ticketflow.assistantservice.dto.TelegramUpdate;
 import com.ticketflow.assistantservice.dto.TelegramWebhookResponse;
 import com.ticketflow.assistantservice.service.AssistantService;
+import com.ticketflow.assistantservice.service.RateLimiter;
 import com.ticketflow.assistantservice.service.TelegramLinkService;
 import com.ticketflow.assistantservice.telegram.TelegramBotClient;
 import jakarta.validation.Valid;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -33,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * TF-029 — Endpoints du dialogue assistant et intégration Telegram.
  *
  * <p>POST   /api/v1/assistant/chat              → envoyer un message
+ * <p>POST   /api/v1/assistant/recommendations   → recommandations structurées
  * <p>DELETE /api/v1/assistant/sessions/{id}     → purger le contexte
  * <p>POST   /api/v1/assistant/telegram/link     → générer un code de liaison Telegram
  * <p>POST   /api/v1/assistant/telegram/webhook  → recevoir les updates Telegram
@@ -48,6 +53,8 @@ public class AssistantController {
 
     private final AssistantService assistantService;
     private final TelegramLinkService telegramLinkService;
+    private final RateLimiter rateLimiter;
+    private final int maxRequestLength;
     private final String telegramWebhookSecret;
     private final TelegramBotClient telegramBotClient;
     private final int maxVoiceDurationSeconds;
@@ -65,12 +72,16 @@ public class AssistantController {
             AssistantService assistantService,
             TelegramLinkService telegramLinkService,
             TelegramBotClient telegramBotClient,
+            RateLimiter rateLimiter,
+            @Value("${ticketflow.assistant.max-message-length:1000}") int maxRequestLength,
             @Value("${ticketflow.assistant.telegram.webhook-secret:}") String telegramWebhookSecret,
             @Value("${ticketflow.assistant.telegram.max-voice-duration-seconds:60}") int maxVoiceDurationSeconds,
             @Value("${ticketflow.assistant.telegram.max-voice-bytes:2097152}") long maxVoiceBytes) {
         this.assistantService = assistantService;
         this.telegramLinkService = telegramLinkService;
         this.telegramBotClient = telegramBotClient;
+        this.rateLimiter = rateLimiter;
+        this.maxRequestLength = maxRequestLength;
         this.telegramWebhookSecret = telegramWebhookSecret;
         this.maxVoiceDurationSeconds = maxVoiceDurationSeconds;
         this.maxVoiceBytes = maxVoiceBytes;
@@ -86,11 +97,36 @@ public class AssistantController {
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationIdHeader,
             @Valid @RequestBody AssistantRequest request) {
 
+        requireModelCallAllowed(request.message(), jwt);
         String ownerSubject = jwt.getSubject();
         String bearerToken  = "Bearer " + jwt.getTokenValue();
         UUID correlationId  = parseCorrelationId(correlationIdHeader);
 
         return assistantService.chat(request, ownerSubject, bearerToken, correlationId);
+    }
+
+    /** Recommande des événements publiés à partir d'une demande en texte libre. */
+    @PostMapping("/recommendations")
+    public Recommendations recommendations(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationIdHeader,
+            @Valid @RequestBody RecommendationRequest request) {
+
+        requireModelCallAllowed(request.message(), jwt);
+        return assistantService.recommend(request.message(), jwt.getSubject(),
+                "Bearer " + jwt.getTokenValue(), parseCorrelationId(correlationIdHeader));
+    }
+
+    /** Longueur d'abord (400), puis quota par utilisateur (429), avant tout appel au modèle. */
+    private void requireModelCallAllowed(String message, Jwt jwt) {
+        if (message.length() > maxRequestLength) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Le message dépasse " + maxRequestLength + " caractères");
+        }
+        if (!rateLimiter.tryAcquire(jwt.getSubject())) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Trop de demandes. Réessayez dans une minute.");
+        }
     }
 
     /**

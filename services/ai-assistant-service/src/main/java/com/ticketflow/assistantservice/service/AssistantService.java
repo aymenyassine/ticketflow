@@ -1,25 +1,39 @@
 package com.ticketflow.assistantservice.service;
 
+import com.ticketflow.assistantservice.ai.SpringAiAssistant;
+import com.ticketflow.assistantservice.ai.ToolTrace;
 import com.ticketflow.assistantservice.dto.AssistantRequest;
 import com.ticketflow.assistantservice.dto.AssistantResponse;
+import com.ticketflow.assistantservice.dto.Recommendations;
 import com.ticketflow.assistantservice.llm.LlmClient;
 import com.ticketflow.assistantservice.llm.LlmClient.LlmMessage;
 import com.ticketflow.assistantservice.llm.LlmClient.LlmResponse;
 import com.ticketflow.assistantservice.mcp.McpClient;
 import com.ticketflow.assistantservice.mcp.McpTool;
 import com.ticketflow.assistantservice.model.ConversationSession;
-import com.ticketflow.assistantservice.model.ConversationSession.ConversationTurn;
 import com.ticketflow.assistantservice.model.ConversationSessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * TF-029 — Orchestre le dialogue : session TTL → LLM → politique MCP → réponse.
+ *
+ * <p>Avec Gemini, {@link SpringAiAssistant} mène l'échange et appelle les outils. Sans clé, ou si
+ * Gemini échoue, le {@link LlmClient} configuré prend le relais.
  *
  * <p>Règles de sécurité respectées :
  * <ul>
@@ -39,17 +53,29 @@ public class AssistantService {
     private static final String FALLBACK_MCP =
             "Je n'ai pas pu récupérer les données demandées. L'outil est temporairement indisponible.";
 
+    private static final String FALLBACK_AUDIO =
+            "Le service de compréhension vocale est temporairement indisponible. "
+                    + "Veuillez réessayer ou envoyer votre demande par écrit.";
+    /** Reconnu par le webhook Telegram, qui propose alors de lier le compte. */
+    private static final String IDENTITY_REQUIRED = "Identity required for personal data";
+
     private final ConversationSessionStore sessionStore;
     private final LlmClient llmClient;
     private final McpClient mcpClient;
+    private final ChatMemory chatMemory;
+    private final SpringAiAssistant springAi;
 
     public AssistantService(
             ConversationSessionStore sessionStore,
             LlmClient llmClient,
-            McpClient mcpClient) {
+            McpClient mcpClient,
+            ChatMemory chatMemory,
+            ObjectProvider<SpringAiAssistant> springAi) {
         this.sessionStore = sessionStore;
         this.llmClient    = llmClient;
         this.mcpClient    = mcpClient;
+        this.chatMemory   = chatMemory;
+        this.springAi     = springAi.getIfAvailable();
     }
 
     // =========================================================================
@@ -71,6 +97,14 @@ public class AssistantService {
             UUID correlationId) {
 
         ConversationSession session = sessionStore.getOrCreate(request.sessionId(), ownerSubject);
+        session.touch();
+        if (springAi != null) {
+            Optional<AssistantResponse> response = askSpringAi(session, () -> springAi.chat(
+                    request.message(), session.conversationId(), ownerSubject, bearerToken, correlationId));
+            if (response.isPresent()) {
+                return response.get();
+            }
+        }
         LlmResponse llmResponse = callLlmWithFallback(session, request.message());
         return processLlmResponse(session, request.message(), llmResponse, ownerSubject, bearerToken, correlationId);
     }
@@ -87,8 +121,33 @@ public class AssistantService {
             UUID correlationId) {
 
         ConversationSession session = sessionStore.getOrCreate(sessionId, ownerSubject);
-        LlmResponse llmResponse = callLlmAudioWithFallback(session, audioBytes, mimeType);
+        session.touch();
+        LlmResponse llmResponse;
+        if (springAi != null) {
+            Optional<AssistantResponse> response = askSpringAi(session, () -> springAi.chatAudio(
+                    audioBytes, mimeType, session.conversationId(), ownerSubject, bearerToken, correlationId));
+            if (response.isPresent()) {
+                return response.get();
+            }
+            llmResponse = LlmResponse.text(FALLBACK_AUDIO);
+        } else {
+            llmResponse = callLlmAudioWithFallback(session, audioBytes, mimeType);
+        }
         return processLlmResponse(session, "[Message vocal]", llmResponse, ownerSubject, bearerToken, correlationId);
+    }
+
+    /** Recommandations du modèle. Sans modèle disponible, répond 503 plutôt que d'en inventer. */
+    public Recommendations recommend(
+            String request, String ownerSubject, String bearerToken, UUID correlationId) {
+        if (springAi != null) {
+            try {
+                return springAi.recommend(request, ownerSubject, bearerToken, correlationId);
+            } catch (RuntimeException ex) {
+                log.error("Recommendations failed correlationId={}", correlationId, ex);
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Les recommandations sont momentanément indisponibles");
     }
 
     // =========================================================================
@@ -115,6 +174,24 @@ public class AssistantService {
     // Helpers privés
     // =========================================================================
 
+    /** Vide si Gemini échoue : la mémoire est alors rétablie, le repli y écrira son propre échange. */
+    private Optional<AssistantResponse> askSpringAi(
+            ConversationSession session, Supplier<SpringAiAssistant.Reply> call) {
+        List<Message> before = List.copyOf(chatMemory.get(session.conversationId()));
+        try {
+            SpringAiAssistant.Reply reply = call.get();
+            ToolTrace trace = reply.trace();
+            boolean toolUsed = trace.lastTool() != null;
+            String text = trace.isIdentityRequired() && !toolUsed ? IDENTITY_REQUIRED : reply.text();
+            return Optional.of(AssistantResponse.of(session.getSessionId(), text, toolUsed, trace.lastTool()));
+        } catch (RuntimeException ex) {
+            log.error("Gemini unavailable, using fallback sessionId={}", session.getSessionId(), ex);
+            chatMemory.clear(session.conversationId());
+            chatMemory.add(session.conversationId(), before);
+            return Optional.empty();
+        }
+    }
+
     private AssistantResponse processLlmResponse(
             ConversationSession session,
             String userTurnLabel,
@@ -136,10 +213,7 @@ public class AssistantService {
                     correlationId);
 
             if (toolResult.success()) {
-                String fallbackFormatted = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
-                String summarized = llmClient.summarizeToolResult(
-                        userTurnLabel, toolName, toolResult.data(), fallbackFormatted);
-                finalReply = (summarized != null && !summarized.isBlank()) ? summarized : fallbackFormatted;
+                finalReply = buildReplyWithToolData(llmResponse.text(), toolName, toolResult.data());
                 toolUsed = true;
             } else {
                 finalReply = toolResult.errorMessage() != null
@@ -152,16 +226,16 @@ public class AssistantService {
             finalReply = llmResponse.text();
         }
 
-        session.addTurn(ConversationTurn.user(userTurnLabel));
-        session.addTurn(ConversationTurn.assistant(finalReply));
+        chatMemory.add(session.conversationId(),
+                List.of(new UserMessage(userTurnLabel), new AssistantMessage(finalReply)));
 
         return AssistantResponse.of(session.getSessionId(), finalReply, toolUsed, toolName);
     }
 
     private LlmResponse callLlmWithFallback(ConversationSession session, String userInput) {
         try {
-            List<LlmMessage> history = session.getTurns().stream()
-                    .map(t -> new LlmMessage(t.role(), t.content()))
+            List<LlmMessage> history = chatMemory.get(session.conversationId()).stream()
+                    .map(message -> new LlmMessage(message.getMessageType().getValue(), message.getText()))
                     .toList();
             return llmClient.complete(history, userInput);
         } catch (Exception ex) {

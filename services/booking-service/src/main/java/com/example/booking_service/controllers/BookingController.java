@@ -3,6 +3,7 @@ package com.example.booking_service.controllers;
 import com.example.booking_service.client.CustomerFeignClient;
 import com.example.booking_service.dto.BookingHoldResponse;
 import com.example.booking_service.dto.BookingResponse;
+import com.example.booking_service.dto.CancelBookingRequest;
 import com.example.booking_service.dto.CreateBookingRequest;
 import com.example.booking_service.exceptions.BusinessRuleException;
 import com.example.booking_service.service.BookingService;
@@ -79,8 +80,9 @@ public class BookingController {
     }
 
     @PostMapping("/{id}/cancel")
-    public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return service.cancel(id, customerId(jwt), true);
+    public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+            @RequestBody(required = false) CancelBookingRequest request) {
+        return service.cancel(id, customerId(jwt), request == null ? null : request.ticketIds());
     }
 
     // Identity still resolves after closure so existing bookings remain accessible.

@@ -1,4 +1,5 @@
 import { Component, computed, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
 import { type Subscription } from 'rxjs';
 
 import { type ApiErrorKind, isApiError } from '../../core/api/event-api.service';
@@ -37,7 +38,7 @@ const STATE_COPY: Record<Exclude<BookingDisplayState, 'FAILED'>, StateCopy> = {
   },
   CONFIRMED: {
     title: 'Réservation confirmée',
-    message: 'Vos places sont réservées.',
+    message: 'Vos places sont réservées. Vos billets électroniques sont disponibles dans votre espace client.',
     badgeClass: 'badge badge--available',
   },
   CANCELLED: {
@@ -50,6 +51,15 @@ const STATE_COPY: Record<Exclude<BookingDisplayState, 'FAILED'>, StateCopy> = {
     message: "Le délai de paiement est dépassé. Cette réservation n'est plus valable.",
     badgeClass: 'badge badge--sold-out',
   },
+};
+
+const HOLD_LABELS: Record<string, string> = {
+  HELD: 'Places bloquées',
+  COMMITTING: 'Validation en cours',
+  COMMITTED: 'Places attribuées',
+  RELEASE_PENDING: 'Libération en cours',
+  RELEASED: 'Places libérées',
+  EXPIRED: 'Blocage expiré',
 };
 
 const UNKNOWN_STATE_FAILURE: LoadFailure = {
@@ -96,102 +106,327 @@ function describeLoadFailure(kind: ApiErrorKind): LoadFailure {
   standalone: true,
   imports: [LoadingStateComponent],
   template: `
-    @if (notice(); as text) {
-      <p class="booking-state__notice" role="alert">{{ text }}</p>
-    }
-    @if (loading()) {
-      <app-loading-state
-        mode="loading"
-        title="Chargement de la réservation"
-        message="Récupération de l'état de votre réservation..."
-      />
-    } @else if (failure(); as currentFailure) {
-      <app-loading-state
-        mode="error"
-        [title]="currentFailure.title"
-        [message]="currentFailure.message"
-        [showRetry]="currentFailure.retryable"
-        (retry)="reload()"
-      />
-    } @else if (copy(); as currentCopy) {
-      <section class="booking-state" aria-labelledby="booking-state-title">
-        <div role="status" aria-live="polite">
-          <h1 id="booking-state-title" class="booking-state__title">
+    <div class="booking-state-shell">
+      @if (notice(); as text) {
+        <p class="booking-state__notice" role="alert">{{ text }}</p>
+      }
+      @if (loading()) {
+        <app-loading-state
+          mode="loading"
+          title="Chargement de la réservation"
+          message="Récupération de l'état de votre réservation..."
+        />
+      } @else if (failure(); as currentFailure) {
+        <app-loading-state
+          mode="error"
+          [title]="currentFailure.title"
+          [message]="currentFailure.message"
+          [showRetry]="currentFailure.retryable"
+          (retry)="reload()"
+        />
+      } @else if (copy(); as currentCopy) {
+        <section class="booking-state" aria-labelledby="booking-state-title">
+          <header class="booking-state__banner">
+            <div>
+              <span class="booking-state__kicker">TICKETFLOW · SUIVI DE RÉSERVATION</span>
+              <p class="booking-state__ref">Commande #{{ shortId() }}</p>
+            </div>
             <span [class]="currentCopy.badgeClass">{{ currentCopy.title }}</span>
-          </h1>
-          <p class="booking-state__message">{{ currentCopy.message }}</p>
-          @if (state() === 'PENDING_PAYMENT' && hold()?.expiresAt; as expiresAt) {
-            <p class="booking-state__message">
-              Places retenues jusqu'au <time [attr.datetime]="expiresAt">{{ formatDate(expiresAt) }}</time>.
-            </p>
-          }
-        </div>
+          </header>
 
-        @if (canCancel() || canRefresh()) {
-          <div class="booking-state__actions">
-            @if (canCancel()) {
-              <button
-                type="button"
-                class="btn btn--secondary"
-                data-testid="cancel-booking"
-                [disabled]="cancelling()"
-                (click)="cancel()"
-              >
-                {{ cancelling() ? 'Annulation...' : 'Annuler la réservation' }}
-              </button>
+          <div class="booking-state__body">
+            <div class="booking-state__steps" aria-hidden="true">
+              <div class="step-chip" [class.is-done]="stepIndex() >= 1" [class.is-stopped]="isStopped()">
+                <span class="step-chip__num">1</span>
+                <span>Places retenues</span>
+              </div>
+              <div class="step-chip" [class.is-done]="stepIndex() >= 2" [class.is-active]="stepIndex() === 1 && !isStopped()">
+                <span class="step-chip__num">2</span>
+                <span>Paiement</span>
+              </div>
+              <div class="step-chip" [class.is-done]="stepIndex() >= 3">
+                <span class="step-chip__num">3</span>
+                <span>Billets prêts</span>
+              </div>
+            </div>
+
+            <div class="booking-state__status-card" role="status" aria-live="polite">
+              <h1 id="booking-state-title" class="booking-state__title">
+                {{ currentCopy.title }}
+              </h1>
+              <p class="booking-state__message">{{ currentCopy.message }}</p>
+              @if (state() === 'PENDING_PAYMENT' && hold()?.expiresAt; as expiresAt) {
+                <p class="booking-state__deadline">
+                  Places retenues jusqu'au <time [attr.datetime]="expiresAt">{{ formatDate(expiresAt) }}</time>.
+                </p>
+              }
+            </div>
+
+            @if (hold(); as h) {
+              <div class="booking-state__facts">
+                <div class="fact-tile">
+                  <span>Référence réservation</span>
+                  <strong class="mono">{{ h.bookingId }}</strong>
+                </div>
+                <div class="fact-tile">
+                  <span>État des places</span>
+                  <strong>{{ holdLabel(h.holdState) }}</strong>
+                </div>
+              </div>
             }
-            @if (canRefresh()) {
-              <button
-                type="button"
+
+            <div class="booking-state__actions">
+              @if (state() === 'PENDING_PAYMENT' && hold()?.payable) {
+                <a
+                  class="btn btn--primary"
+                  [href]="'/customer/payment/' + id()"
+                  (click)="go($event, ['/customer/payment', id()])"
+                >
+                  Procéder au paiement →
+                </a>
+              }
+              @if (state() === 'CONFIRMED') {
+                <a
+                  class="btn btn--primary"
+                  href="/customer/tickets"
+                  (click)="go($event, ['/customer/tickets'])"
+                >
+                  Voir mes billets →
+                </a>
+                <a
+                  class="btn btn--secondary"
+                  [href]="'/customer/payment/' + id()"
+                  (click)="go($event, ['/customer/payment', id()])"
+                >
+                  Détail de la commande
+                </a>
+              }
+              @if (canCancel()) {
+                <button
+                  type="button"
+                  class="btn btn--secondary"
+                  data-testid="cancel-booking"
+                  [disabled]="cancelling()"
+                  (click)="cancel()"
+                >
+                  {{ cancelling() ? 'Annulation...' : 'Annuler la réservation' }}
+                </button>
+              }
+              @if (canRefresh()) {
+                <button
+                  type="button"
+                  class="btn btn--secondary"
+                  data-testid="refresh-booking"
+                  (click)="reload()"
+                >
+                  Actualiser
+                </button>
+              }
+              <a
                 class="btn btn--secondary"
-                data-testid="refresh-booking"
-                (click)="reload()"
+                href="/customer/history"
+                (click)="go($event, ['/customer/history'])"
               >
-                Actualiser
-              </button>
-            }
+                Mes réservations
+              </a>
+            </div>
           </div>
-        }
-      </section>
-    }
+        </section>
+      }
+    </div>
   `,
   styles: `
+    .booking-state-shell {
+      max-width: 44rem;
+      margin: 0.75rem auto 2rem;
+    }
+
     .booking-state {
-      display: grid;
-      gap: 1rem;
-      padding: 1.5rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border-color, #d8dee9);
+      border-radius: 1.35rem;
+      border: 1px solid var(--border-color, #dcd5ec);
       background: var(--surface-card, #ffffff);
+      box-shadow: 0 18px 42px rgba(20, 17, 29, 0.09);
+      overflow: hidden;
+    }
+
+    .booking-state__banner {
+      padding: 1.35rem 1.5rem;
+      background: linear-gradient(120deg, #14111d 0%, #311f5e 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.85rem;
+    }
+
+    .booking-state__kicker {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.13em;
+      color: #c6f46c;
+    }
+
+    .booking-state__ref {
+      margin: 0.2rem 0 0;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: -0.02em;
+    }
+
+    .booking-state__body {
+      padding: 1.4rem 1.5rem 1.5rem;
+      display: grid;
+      gap: 1.15rem;
+    }
+
+    .booking-state__steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.6rem;
+    }
+
+    .step-chip {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 0.8rem;
+      background: #f4f2f9;
+      border: 1px solid #e5e0f0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #6b6380;
+    }
+
+    .step-chip__num {
+      width: 1.4rem;
+      height: 1.4rem;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      background: #e2ddef;
+      color: #3f3657;
+      font-size: 0.72rem;
+      font-weight: 800;
+      flex: none;
+    }
+
+    .step-chip.is-active {
+      border-color: #6034dc;
+      background: #f1ecff;
+      color: #4821bb;
+    }
+
+    .step-chip.is-done {
+      background: #ecfdf3;
+      border-color: #bbf7d0;
+      color: #166534;
+    }
+
+    .step-chip.is-done .step-chip__num {
+      background: #16a34a;
+      color: #ffffff;
+    }
+
+    .step-chip.is-stopped {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #991b1b;
+    }
+
+    .booking-state__status-card {
+      padding: 1.1rem 1.2rem;
+      border-radius: 1rem;
+      background: #f8f6fc;
+      border: 1px solid #e7e2f3;
     }
 
     .booking-state__title {
-      margin: 0 0 0.75rem;
-      font-size: 1.25rem;
+      margin: 0;
+      font-size: 1.3rem;
+      color: #191625;
     }
 
     .booking-state__message {
-      margin: 0.25rem 0 0;
-      color: var(--text-secondary, #475569);
+      margin: 0.35rem 0 0;
+      color: var(--text-secondary, #5b546d);
+      font-size: 0.94rem;
+    }
+
+    .booking-state__deadline {
+      margin: 0.55rem 0 0;
+      padding-top: 0.55rem;
+      border-top: 1px dashed #dcd4ee;
+      font-weight: 700;
+      color: #4821bb;
+      font-size: 0.88rem;
+    }
+
+    .booking-state__facts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.7rem;
+    }
+
+    .fact-tile {
+      padding: 0.7rem 0.85rem;
+      border-radius: 0.85rem;
+      background: #ffffff;
+      border: 1px solid #e6e1f0;
+    }
+
+    .fact-tile span {
+      display: block;
+      font-size: 0.68rem;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #6b6380;
+    }
+
+    .fact-tile strong {
+      display: block;
+      margin-top: 0.2rem;
+      font-size: 0.85rem;
+      color: #191625;
+      overflow-wrap: anywhere;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
     }
 
     .booking-state__notice {
       margin: 0 0 1rem;
       padding: 0.75rem 1rem;
       border: 1px solid #f3b8b8;
-      border-radius: 0.5rem;
+      border-radius: 0.75rem;
       background: #fff5f5;
+      color: #991b1b;
     }
 
     .booking-state__actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.75rem;
+      gap: 0.65rem;
+      padding-top: 0.4rem;
+    }
+
+    @media (max-width: 640px) {
+      .booking-state__steps,
+      .booking-state__facts {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
   `,
 })
 export class BookingStateComponent {
   private readonly bookingApi = inject(BookingApiService);
+  private readonly router = inject(Router, { optional: true });
 
   readonly id = input.required<string>();
 
@@ -206,12 +441,33 @@ export class BookingStateComponent {
   /** Dernière heure serveur estimée, comparée à l'échéance. */
   private readonly serverNowMs = signal<number>(0);
 
+  readonly shortId = computed<string>(() => this.id().slice(0, 8));
+
   readonly state = computed<BookingDisplayState | null>(() => {
     if (this.loadFailure()) {
       return 'FAILED';
     }
     const current = this.hold();
     return current ? resolveBookingState(current, this.serverNowMs()) : null;
+  });
+
+  readonly isStopped = computed<boolean>(() => {
+    const s = this.state();
+    return s === 'CANCELLED' || s === 'EXPIRED';
+  });
+
+  readonly stepIndex = computed<number>(() => {
+    switch (this.state()) {
+      case 'CONFIRMED':
+        return 3;
+      case 'CONFIRMING':
+        return 2;
+      case 'PENDING_PAYMENT':
+      case 'CHECKING':
+        return 1;
+      default:
+        return 0;
+    }
   });
 
   readonly failure = computed<LoadFailure | null>(() =>
@@ -272,6 +528,20 @@ export class BookingStateComponent {
       this.loadSubscription?.unsubscribe();
       this.cancelSubscription?.unsubscribe();
     });
+  }
+
+  holdLabel(state: string | null): string {
+    if (!state) {
+      return '—';
+    }
+    return HOLD_LABELS[state] ?? state;
+  }
+
+  go(event: MouseEvent, commands: string[]): void {
+    if (this.router && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void this.router.navigate(commands);
+    }
   }
 
   reload(): void {

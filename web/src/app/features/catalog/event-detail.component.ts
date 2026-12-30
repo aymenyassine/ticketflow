@@ -1,23 +1,31 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, combineLatest, finalize, of, Subject, switchMap, tap } from 'rxjs';
 
+import { BookingApiService } from '../../core/api/booking-api.service';
+import { customerError } from '../../core/api/customer-request';
 import {
   type ApiError,
   EventApiService,
   type EventResponse,
+  type EventTierResponse,
   isApiError,
 } from '../../core/api/event-api.service';
+import { AuthService } from '../../core/auth/auth.service';
 import { formatEventDate, formatPriceEur, getAvailabilityDisplay } from '../../shared/availability';
 import { canRequestBooking } from '../customer/booking-availability';
+import { OperationKeyService } from '../customer/operation-key.service';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
+import { ModalDialogComponent } from '../../shared/modal-dialog/modal-dialog.component';
+import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
 import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
 @Component({
   selector: 'app-event-detail',
   standalone: true,
-  imports: [RouterLink, LoadingStateComponent],
+  imports: [FormsModule, RouterLink, LoadingStateComponent, ModalDialogComponent, StatusMessageComponent],
   template: `
     <div class="detail-page">
       <nav [attr.aria-label]="uiMessage(messages.eventDetailBreadcrumbAria)">
@@ -84,7 +92,11 @@ import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
                 [message]="uiMessage(messages.eventDetailTiersEmptyMessage)"
               />
               @if (canRequestBooking(detail)) {
-                <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]">
+                <a
+                  class="btn btn--primary"
+                  [routerLink]="['/customer/reserve', detail.id]"
+                  (click)="openReserveModal($event, null)"
+                >
                   {{ uiMessage(messages.eventDetailTiersBookSingle) }}
                 </a>
               }
@@ -117,8 +129,13 @@ import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
                       </div>
                     </dl>
                     @if (canRequestBooking(detail) && tier.availability !== 'SOLD_OUT') {
-                      <a class="btn btn--primary" [routerLink]="['/customer/reserve', detail.id]"
-                         [queryParams]="{ tier: tier.id }" [attr.aria-label]="uiMessage(messages.eventDetailTiersBook) + ' — ' + tier.name">{{ uiMessage(messages.eventDetailTiersBook) }}</a>
+                      <a
+                        class="btn btn--primary"
+                        [routerLink]="['/customer/reserve', detail.id]"
+                        [queryParams]="{ tier: tier.id }"
+                        [attr.aria-label]="uiMessage(messages.eventDetailTiersBook) + ' — ' + tier.name"
+                        (click)="openReserveModal($event, tier.id)"
+                      >{{ uiMessage(messages.eventDetailTiersBook) }}</a>
                     }
                   </article>
                 }
@@ -126,6 +143,75 @@ import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
             }
           </section>
         </article>
+
+        @if (reserveModalOpen()) {
+          <app-modal-dialog
+            kicker="BILLETTERIE RAPIDE"
+            [title]="'Réserver · ' + detail.title"
+            (closed)="closeReserveModal()"
+          >
+            <form (ngSubmit)="submitModalBooking()" style="display: grid; gap: 0.95rem;">
+              @if (detail.tiers.length > 0) {
+                <label style="display: grid; gap: 0.35rem; font-weight: 650; font-size: 0.88rem;">
+                  Catégorie tarifaire
+                  <select
+                    name="modalTier"
+                    [ngModel]="modalTierId()"
+                    (ngModelChange)="modalTierId.set($event)"
+                    [disabled]="bookingBusy()"
+                    style="padding: 0.65rem 0.75rem; border-radius: 0.7rem; border: 1px solid #cfc9de;"
+                  >
+                    @for (t of detail.tiers; track t.id) {
+                      <option [value]="t.id" [disabled]="t.availability === 'SOLD_OUT'">
+                        {{ t.name }} · {{ formatPrice(t.price) }} ({{ availabilityDisplay(t.availability).label }})
+                      </option>
+                    }
+                  </select>
+                </label>
+              }
+
+              <label style="display: grid; gap: 0.35rem; font-weight: 650; font-size: 0.88rem;">
+                Quantité (1 à {{ modalMaxQty() }})
+                <input
+                  type="number"
+                  name="modalQty"
+                  min="1"
+                  [max]="modalMaxQty()"
+                  step="1"
+                  required
+                  [ngModel]="modalQuantity()"
+                  (ngModelChange)="modalQuantity.set(+$event)"
+                  [disabled]="bookingBusy()"
+                  style="padding: 0.65rem 0.75rem; border-radius: 0.7rem; border: 1px solid #cfc9de;"
+                />
+              </label>
+
+              <div style="padding: 0.8rem 1rem; border-radius: 0.85rem; background: #f3efff; border: 1px solid #dfd5fb; display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 0.86rem; font-weight: 650; color: #3a3252;">
+                  Total estimé ({{ modalQuantity() }} billet(s))
+                </span>
+                <strong style="font-size: 1.2rem; color: #4821bb;">{{ formatPrice(modalEstimatedTotal()) }}</strong>
+              </div>
+
+              @if (bookingModalError()) {
+                <app-status-message mode="error" title="Réservation impossible" [message]="bookingModalError()" />
+              }
+
+              <div style="display: flex; justify-content: flex-end; gap: 0.6rem; padding-top: 0.5rem;">
+                <button type="button" class="btn btn--secondary" (click)="closeReserveModal()">
+                  Fermer
+                </button>
+                <button
+                  type="submit"
+                  class="btn btn--primary"
+                  [disabled]="bookingBusy() || modalQuantity() < 1 || modalQuantity() > modalMaxQty()"
+                >
+                  {{ bookingBusy() ? 'Réservation…' : 'Confirmer et payer →' }}
+                </button>
+              </div>
+            </form>
+          </app-modal-dialog>
+        }
       }
     </div>
   `,
@@ -376,7 +462,11 @@ import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 })
 export class EventDetailComponent {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly eventApi = inject(EventApiService);
+  private readonly bookingApi = inject(BookingApiService);
+  private readonly auth = inject(AuthService);
+  private readonly keys = inject(OperationKeyService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly reloadTrigger = new Subject<void>();
 
@@ -385,6 +475,30 @@ export class EventDetailComponent {
   readonly loading = signal<boolean>(true);
   readonly error = signal<ApiError | null>(null);
   readonly event = signal<EventResponse | null>(null);
+
+  readonly reserveModalOpen = signal<boolean>(false);
+  readonly modalTierId = signal<string>('');
+  readonly modalQuantity = signal<number>(1);
+  readonly bookingBusy = signal<boolean>(false);
+  readonly bookingModalError = signal<string>('');
+
+  readonly modalSelectedTier = computed<EventTierResponse | undefined>(() => {
+    const tiers = this.event()?.tiers ?? [];
+    return tiers.find((t) => t.id === this.modalTierId()) ?? tiers[0];
+  });
+
+  readonly modalMaxQty = computed<number>(() => {
+    const tier = this.modalSelectedTier();
+    return tier && tier.maxPerOrder > 0 ? Math.min(tier.maxPerOrder, 10) : 10;
+  });
+
+  readonly modalEstimatedTotal = computed<number>(() => {
+    const detail = this.event();
+    if (!detail) return 0;
+    const unit = this.modalSelectedTier()?.price ?? detail.price;
+    const qty = Number.isFinite(this.modalQuantity()) ? Math.max(1, this.modalQuantity()) : 1;
+    return unit * qty;
+  });
 
   readonly formatDate = formatEventDate;
   readonly formatPrice = formatPriceEur;
@@ -439,5 +553,63 @@ export class EventDetailComponent {
 
   reload(): void {
     this.reloadTrigger.next();
+  }
+
+  openReserveModal(mouseEvent: MouseEvent, tierId: string | null): void {
+    if (
+      this.auth.isAuthenticated() &&
+      this.auth.hasAnyRole(['CLIENT']) &&
+      mouseEvent.button === 0 &&
+      !mouseEvent.metaKey &&
+      !mouseEvent.ctrlKey &&
+      !mouseEvent.shiftKey &&
+      !mouseEvent.altKey
+    ) {
+      mouseEvent.preventDefault();
+      this.modalTierId.set(tierId ?? this.event()?.tiers[0]?.id ?? '');
+      this.modalQuantity.set(1);
+      this.bookingModalError.set('');
+      this.reserveModalOpen.set(true);
+    }
+  }
+
+  closeReserveModal(): void {
+    if (!this.bookingBusy()) {
+      this.reserveModalOpen.set(false);
+    }
+  }
+
+  submitModalBooking(): void {
+    const detail = this.event();
+    if (!detail || this.bookingBusy()) return;
+    const qty = this.modalQuantity();
+    if (!Number.isInteger(qty) || qty < 1 || qty > this.modalMaxQty()) {
+      this.bookingModalError.set(`Saisissez un nombre entier entre 1 et ${this.modalMaxQty()}.`);
+      return;
+    }
+    const tier = detail.tiers.length > 0 ? this.modalSelectedTier() : undefined;
+    const op = this.keys.begin('booking', detail.id, tier?.id ?? '', qty);
+    this.bookingBusy.set(true);
+    this.bookingModalError.set('');
+    this.bookingApi
+      .create({
+        eventId: detail.id,
+        tierId: tier?.id,
+        quantity: qty,
+        idempotencyKey: op.key,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (created) => {
+          op.complete();
+          this.bookingBusy.set(false);
+          this.reserveModalOpen.set(false);
+          void this.router.navigate(['/customer/payment', created.id]);
+        },
+        error: (err: unknown) => {
+          this.bookingBusy.set(false);
+          this.bookingModalError.set(customerError(err));
+        },
+      });
   }
 }

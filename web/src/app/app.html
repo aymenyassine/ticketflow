@@ -12,8 +12,15 @@
           <a routerLink="/customer" class="app-nav__link">Mon espace</a>
         }
         @if (auth.hasAnyRole(['ORGANISATEUR', 'ADMIN'])) {
-          <a routerLink="/admin/events" class="app-nav__link">Console Organisateur</a>
-          <a routerLink="/admin/reports" class="app-nav__link">{{ uiMessage('nav.reports') }}</a>
+          <a routerLink="/admin/events" routerLinkActive="is-active" class="app-nav__link">Console Organisateur</a>
+          <a routerLink="/admin/reports" routerLinkActive="is-active" class="app-nav__link">{{ uiMessage('nav.reports') }}</a>
+        }
+        @if (auth.hasAnyRole(['ADMIN'])) {
+          <a routerLink="/admin/users" routerLinkActive="is-active" class="app-nav__link">Comptes & Rôles</a>
+          <a routerLink="/admin/ops" routerLinkActive="is-active" class="app-nav__link">Supervision & Audit</a>
+        }
+        @if (auth.hasAnyRole(['STAFF'])) {
+          <a routerLink="/staff/scan" routerLinkActive="is-active" class="app-nav__link">Scan Billets</a>
         }
         @if (auth.isAuthenticated()) {
           <button type="button" class="app-nav__session app-nav__logout" (click)="logout()">
@@ -30,4 +37,22 @@
   <main class="app-main" id="main-content">
     <router-outlet />
   </main>
+
+  @if (auth.isAuthenticated() && auth.hasAnyRole(['CLIENT'])) {
+    @if (assistantOpen()) {
+      <div class="assistant-backdrop" (click)="assistantOpen.set(false)" aria-hidden="true"></div>
+      <aside class="assistant-popup" aria-label="Fenêtre Assistant IA">
+        <app-assistant-chat [compact]="true" (closed)="assistantOpen.set(false)" />
+      </aside>
+    } @else {
+      <button
+        type="button"
+        class="assistant-fab"
+        data-testid="assistant-fab"
+        (click)="assistantOpen.set(true)"
+      >
+        ✦ Assistant IA
+      </button>
+    }
+  }
 </div>

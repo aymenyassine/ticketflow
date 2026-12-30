@@ -34,15 +34,37 @@ public class BookingEventPublisher {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void publishBookingCancelled(Booking booking, UUID correlationId) {
-        enqueue("BookingCancelled", booking, correlationId);
+        enqueue("BookingCancelled", booking, booking.getQuantity(), null, null, false, correlationId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void publishBookingCancelled(Booking booking, BigDecimal refundAmount, boolean postPayment, UUID correlationId) {
+        enqueue("BookingCancelled", booking, booking.getQuantity(), 0, refundAmount, postPayment, correlationId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void publishBookingTicketsCancelled(
+            Booking booking, int cancelledCount, int remainingQuantity, BigDecimal refundAmount, UUID correlationId) {
+        enqueue("BookingTicketsCancelled", booking, cancelledCount, remainingQuantity, refundAmount, true, correlationId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void publishBookingExpired(Booking booking, UUID correlationId) {
-        enqueue("BookingExpired", booking, correlationId);
+        enqueue("BookingExpired", booking, booking.getQuantity(), null, null, false, correlationId);
     }
 
     private void enqueue(String eventType, Booking booking, UUID correlationId) {
+        enqueue(eventType, booking, booking.getQuantity(), null, null, false, correlationId);
+    }
+
+    private void enqueue(
+            String eventType,
+            Booking booking,
+            int quantity,
+            Integer remainingQuantity,
+            BigDecimal refundAmount,
+            boolean postPayment,
+            UUID correlationId) {
         UUID effectiveCorrelation = correlationId != null ? correlationId : UUID.randomUUID();
         String tierLabel = booking.getLines() == null ? null : booking.getLines().stream()
                 .map(BookingLine::getTierLabel)
@@ -54,10 +76,14 @@ public class BookingEventPublisher {
                 booking.getId(),
                 booking.getCustomerId(),
                 booking.getEventId(),
-                booking.getQuantity(),
+                quantity,
                 booking.getEventTitle(),
                 tierLabel,
-                booking.getTotalPrice()
+                refundAmount != null ? refundAmount : booking.getTotalPrice(),
+                refundAmount,
+                refundAmount != null ? "MAD" : null,
+                postPayment,
+                remainingQuantity
         );
         DomainEvent<BookingEventPayload> event = DomainEvent.create(
                 eventType,
@@ -84,9 +110,24 @@ public class BookingEventPublisher {
             int quantity,
             String eventTitle,
             String tierLabel,
-            BigDecimal totalPrice) {
+            BigDecimal totalPrice,
+            BigDecimal refundAmount,
+            String currency,
+            boolean postPayment,
+            Integer remainingQuantity) {
         public BookingEventPayload(UUID bookingId, Long customerId, UUID eventId, int quantity) {
-            this(bookingId, customerId, eventId, quantity, null, null, null);
+            this(bookingId, customerId, eventId, quantity, null, null, null, null, null, false, null);
+        }
+
+        public BookingEventPayload(
+                UUID bookingId,
+                Long customerId,
+                UUID eventId,
+                int quantity,
+                String eventTitle,
+                String tierLabel,
+                BigDecimal totalPrice) {
+            this(bookingId, customerId, eventId, quantity, eventTitle, tierLabel, totalPrice, null, null, false, null);
         }
     }
 }

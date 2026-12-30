@@ -23,6 +23,7 @@ import {
 import { type ApiError, isApiError } from '../../core/api/event-api.service';
 import { LoadingStateComponent } from '../../shared/loading-state/loading-state.component';
 import { FormErrorComponent } from '../../shared/form-error/form-error.component';
+import { ModalDialogComponent } from '../../shared/modal-dialog/modal-dialog.component';
 import { StatusMessageComponent } from '../../shared/status-message/status-message.component';
 import { UI_MESSAGES, uiMessage } from '../../shared/i18n/messages';
 
@@ -94,6 +95,7 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
     RouterLink,
     LoadingStateComponent,
     FormErrorComponent,
+    ModalDialogComponent,
     StatusMessageComponent,
   ],
   template: `
@@ -197,7 +199,19 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
               </div>
 
               <div class="field">
-                <label for="event-venue-id">{{ uiMessage(messages.editorFieldVenueId) }}</label>
+                <div class="field__label-row">
+                  <label for="event-venue-id">{{ uiMessage(messages.editorFieldVenueId) }}</label>
+                  @if (!readOnly()) {
+                    <button
+                      type="button"
+                      class="quick-create-link"
+                      data-testid="open-create-venue-modal"
+                      (click)="openVenueModal()"
+                    >
+                      + Nouveau lieu
+                    </button>
+                  }
+                </div>
                 <select id="event-venue-id" formControlName="venueId">
                   <option value="">— Saisie manuelle ci-contre —</option>
                   @for (venue of venues(); track venue.id) {
@@ -218,9 +232,21 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
               </div>
 
               <div class="field">
-                <label for="event-category-id">{{
-                  uiMessage(messages.editorFieldCategoryId)
-                }}</label>
+                <div class="field__label-row">
+                  <label for="event-category-id">{{
+                    uiMessage(messages.editorFieldCategoryId)
+                  }}</label>
+                  @if (!readOnly()) {
+                    <button
+                      type="button"
+                      class="quick-create-link"
+                      data-testid="open-create-category-modal"
+                      (click)="openCategoryModal()"
+                    >
+                      + Nouvelle catégorie
+                    </button>
+                  }
+                </div>
                 <select id="event-category-id" formControlName="categoryId">
                   <option value="">— Sans catégorie —</option>
                   @for (category of categories(); track category.id) {
@@ -448,6 +474,62 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
           </div>
         </form>
       }
+
+      @if (venueModalOpen()) {
+        <app-modal-dialog
+          kicker="RÉFÉRENTIEL CATALOGUE"
+          title="Créer un nouveau lieu"
+          (closed)="venueModalOpen.set(false)"
+        >
+          <form [formGroup]="venueForm" (ngSubmit)="submitVenue()" class="ref-modal-form">
+            <label>Nom du lieu *
+              <input formControlName="name" placeholder="ex. Complexe Mohammed V" required />
+            </label>
+            <label>Ville *
+              <input formControlName="city" placeholder="ex. Casablanca" required />
+            </label>
+            <label>Adresse (optionnel)
+              <input formControlName="address" placeholder="ex. Boulevard Zerktouni" />
+            </label>
+            @if (refModalError()) {
+              <p class="ref-error" role="alert">{{ refModalError() }}</p>
+            }
+            <div class="ref-modal-actions">
+              <button type="button" class="btn btn--secondary" (click)="venueModalOpen.set(false)">
+                Annuler
+              </button>
+              <button type="submit" class="btn btn--primary" [disabled]="refSubmitting() || venueForm.invalid">
+                {{ refSubmitting() ? 'Création…' : 'Créer et sélectionner' }}
+              </button>
+            </div>
+          </form>
+        </app-modal-dialog>
+      }
+
+      @if (categoryModalOpen()) {
+        <app-modal-dialog
+          kicker="RÉFÉRENTIEL CATALOGUE"
+          title="Créer une nouvelle catégorie"
+          (closed)="categoryModalOpen.set(false)"
+        >
+          <form [formGroup]="categoryForm" (ngSubmit)="submitCategory()" class="ref-modal-form">
+            <label>Nom de la catégorie *
+              <input formControlName="name" placeholder="ex. Festival, Concert, Théâtre" required />
+            </label>
+            @if (refModalError()) {
+              <p class="ref-error" role="alert">{{ refModalError() }}</p>
+            }
+            <div class="ref-modal-actions">
+              <button type="button" class="btn btn--secondary" (click)="categoryModalOpen.set(false)">
+                Annuler
+              </button>
+              <button type="submit" class="btn btn--primary" [disabled]="refSubmitting() || categoryForm.invalid">
+                {{ refSubmitting() ? 'Création…' : 'Créer et sélectionner' }}
+              </button>
+            </div>
+          </form>
+        </app-modal-dialog>
+      }
     </div>
   `,
   styles: `
@@ -593,6 +675,63 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       gap: 0.75rem;
     }
 
+    .field__label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .quick-create-link {
+      border: none;
+      background: none;
+      padding: 0;
+      font: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #6034dc;
+      cursor: pointer;
+    }
+
+    .quick-create-link:hover {
+      text-decoration: underline;
+    }
+
+    .ref-modal-form {
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .ref-modal-form label {
+      display: grid;
+      gap: 0.32rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #e4def7;
+    }
+
+    .ref-modal-form input {
+      padding: 0.68rem 0.8rem;
+      border-radius: 0.7rem;
+      border: 1px solid rgb(255 255 255 / 0.18);
+      background: rgb(255 255 255 / 0.07);
+      color: #fff;
+      font: inherit;
+    }
+
+    .ref-error {
+      margin: 0;
+      font-size: 0.84rem;
+      color: #fca5a5;
+    }
+
+    .ref-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.6rem;
+      margin-top: 0.3rem;
+    }
+
     @media (max-width: 480px) {
       .form-section,
       .tier-row {
@@ -619,6 +758,83 @@ export class EventEditorComponent {
   readonly readOnly = signal(false);
   readonly capacityWarning = signal(false);
   readonly referenceError = signal(false);
+
+  readonly venueModalOpen = signal(false);
+  readonly categoryModalOpen = signal(false);
+  readonly refSubmitting = signal(false);
+  readonly refModalError = signal('');
+
+  readonly venueForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(255)]],
+    city: ['', [Validators.required, Validators.maxLength(255)]],
+    address: ['', [Validators.maxLength(255)]],
+  });
+
+  readonly categoryForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(255)]],
+  });
+
+  openVenueModal(): void {
+    this.refModalError.set('');
+    this.venueForm.reset({ name: '', city: '', address: '' });
+    this.venueModalOpen.set(true);
+  }
+
+  openCategoryModal(): void {
+    this.refModalError.set('');
+    this.categoryForm.reset({ name: '' });
+    this.categoryModalOpen.set(true);
+  }
+
+  submitVenue(): void {
+    if (this.venueForm.invalid || this.refSubmitting()) return;
+    const raw = this.venueForm.getRawValue();
+    this.refSubmitting.set(true);
+    this.refModalError.set('');
+    this.adminApi
+      .createVenue({
+        name: raw.name.trim(),
+        city: raw.city.trim(),
+        ...(raw.address.trim() ? { address: raw.address.trim() } : {}),
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.refSubmitting.set(false)),
+      )
+      .subscribe({
+        next: (created) => {
+          this.venues.update((list) => [...list, created].sort((a, b) => a.name.localeCompare(b.name)));
+          this.eventForm.controls.venueId.setValue(created.id);
+          this.venueModalOpen.set(false);
+        },
+        error: (err: unknown) =>
+          this.refModalError.set(toSafeApiError(err, 'Impossible de créer ce lieu.').detail),
+      });
+  }
+
+  submitCategory(): void {
+    if (this.categoryForm.invalid || this.refSubmitting()) return;
+    const raw = this.categoryForm.getRawValue();
+    this.refSubmitting.set(true);
+    this.refModalError.set('');
+    this.adminApi
+      .createCategory({ name: raw.name.trim() })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.refSubmitting.set(false)),
+      )
+      .subscribe({
+        next: (created) => {
+          this.categories.update((list) =>
+            [...list, created].sort((a, b) => a.name.localeCompare(b.name)),
+          );
+          this.eventForm.controls.categoryId.setValue(created.id);
+          this.categoryModalOpen.set(false);
+        },
+        error: (err: unknown) =>
+          this.refModalError.set(toSafeApiError(err, 'Impossible de créer cette catégorie.').detail),
+      });
+  }
 
   isInvalid(name: MainValidatedField): boolean {
     const control = this.eventForm.controls[name];

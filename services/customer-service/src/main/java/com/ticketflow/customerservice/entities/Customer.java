@@ -149,6 +149,7 @@ public class Customer {
     }
 
     public Long getId() { return id; }
+    public String getKeycloakSubject() { return keycloakSubject; }
     public String getFirstName() { return firstName; }
     public String getLastName() { return lastName; }
     public String getEmail() { return email; }

@@ -83,9 +83,10 @@ export class BookingApiService {
       .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 
-  cancelBooking(id: string): Observable<unknown> {
+  cancelBooking(id: string, ticketIds?: readonly string[]): Observable<unknown> {
+    const body = ticketIds && ticketIds.length > 0 ? { ticketIds } : null;
     return this.http
-      .post<unknown>(`${this.bookingUrl(id)}/cancel`, null)
+      .post<unknown>(`${this.bookingUrl(id)}/cancel`, body)
       .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 

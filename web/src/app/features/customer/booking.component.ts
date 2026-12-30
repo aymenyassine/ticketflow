@@ -23,91 +23,204 @@ import { uiMessage } from '../../shared/i18n/messages';
     FormErrorComponent,
     StatusMessageComponent,
   ],
-  template: `<h2>Réserver</h2>
+  template: `
+    <div class="tf-section-head">
+      <div>
+        <span class="tf-kicker">BILLETTERIE</span>
+        <h2>Réserver mes places</h2>
+        <p class="tf-subtitle">Sélectionnez votre catégorie tarifaire et le nombre de billets.</p>
+      </div>
+      @if (data.hasValue()) {
+        <a class="btn btn--secondary btn--sm" [routerLink]="['/events', data.value().event.id]">
+          ← Fiche événement
+        </a>
+      }
+    </div>
+
     <app-customer-state [source]="data" />
+
     @if (data.error()) {
-      <a routerLink="/customer/profile">Vérifier ou créer mon profil</a>
+      <a class="btn btn--secondary btn--sm" routerLink="/customer/profile">
+        Vérifier ou créer mon profil
+      </a>
     }
+
     @if (data.hasValue()) {
       @let event = data.value().event;
-      <article>
-        <h3>{{ event.title }}</h3>
-        <p>{{ date(event.startsAt) }} · {{ event.venue }} {{ event.city }}</p>
-      </article>
-      @if (data.value().profile.status !== 'ACTIVE') {
-        <p role="alert">Votre compte ne permet pas de réserver.</p>
-      } @else if (!canRequestBooking(event)) {
-        <p>Événement indisponible.</p>
-      } @else {
-        @let choice = selected();
-        <form #reservation="ngForm" (ngSubmit)="submit()">
-          @if (event.tiers.length) {
-            <label for="booking-tier">Tarif</label
-            ><select
-              id="booking-tier"
-              name="tier"
-              required
-              [ngModel]="choice?.id"
-              (ngModelChange)="selection.set($event)"
-              [disabled]="busy()"
-            >
-              @for (item of event.tiers; track item.id) {
-                <option [value]="item.id" [disabled]="!open(item)">
-                  {{ item.name }} · {{ price(item.price) }} ·
-                  {{ availability(item.availability).label }}
-                </option>
-              }
-            </select>
-          } @else {
-            <p>Tarif unique · {{ price(event.price) }}</p>
-          }
-          @if ((event.tiers.length || tier()) && !choice) {
-            <p role="alert">
-              Le tarif demandé est indisponible. Choisissez un tarif dans la liste ou revenez à la
-              fiche de l’événement.
-            </p>
-          }
-          @if (choice || !event.tiers.length) {
-            <label for="booking-quantity">Quantité (1 à {{ limit(choice) }})</label
-            ><input
-              id="booking-quantity"
-              type="number"
-              name="quantity"
-              min="1"
-              [max]="limit(choice)"
-              step="1"
-              required
-              [(ngModel)]="quantity"
-              [disabled]="busy()"
-              [attr.aria-invalid]="!valid(choice)"
-              [attr.aria-describedby]="'booking-quantity-error'"
-            />
-            <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
-            @if (valid(choice)) {
-              <p>
-                Estimation pour {{ quantity }} billet(s) ·
-                {{ price((choice?.price ?? event.price) * quantity) }}. Montant définitif à l’étape
-                suivante.
-              </p>
+      @let choice = selected();
+      <div class="tf-checkout-grid">
+        <article class="tf-card">
+          <div class="tf-card__cover">
+            <span class="tf-kicker" style="color: #c6f46c; margin: 0;">ÉVÉNEMENT SÉLECTIONNÉ</span>
+            <h3>{{ event.title }}</h3>
+            <p>{{ date(event.startsAt) }}</p>
+          </div>
+
+          <div class="tf-card__body">
+            <div class="tf-kv-grid">
+              <div class="tf-kv-tile">
+                <span>Lieu</span>
+                <strong>{{ event.venue || 'À confirmer' }}</strong>
+              </div>
+              <div class="tf-kv-tile">
+                <span>Ville</span>
+                <strong>{{ event.city || '—' }}</strong>
+              </div>
+            </div>
+
+            @if (event.tiers.length) {
+              <div class="tf-stack" style="gap: 0.5rem;">
+                <span class="tf-kicker" style="margin: 0;">CATÉGORIES DISPONIBLES</span>
+                @for (item of event.tiers; track item.id) {
+                  <button
+                    type="button"
+                    class="tier-pick-card"
+                    [class.is-selected]="choice?.id === item.id"
+                    [disabled]="!open(item) || busy()"
+                    (click)="selection.set(item.id)"
+                  >
+                    <div>
+                      <strong>{{ item.name }}</strong>
+                      <small style="display: block;">Max {{ item.maxPerOrder }} billet(s)</small>
+                    </div>
+                    <div style="text-align: right;">
+                      <strong style="display: block; color: #4821bb;">{{ price(item.price) }}</strong>
+                      <span [class]="availability(item.availability).badgeClass">
+                        {{ availability(item.availability).label }}
+                      </span>
+                    </div>
+                  </button>
+                }
+              </div>
             }
-            <button
-              class="btn btn--primary"
-              [disabled]="busy() || reservation.invalid || !valid(choice)"
-            >
-              {{ busy() ? 'Réservation en cours…' : 'Confirmer ma demande' }}
-            </button>
+          </div>
+        </article>
+
+        <div class="tf-card tf-card--accent-violet">
+          @if (data.value().profile.status !== 'ACTIVE') {
+            <p role="alert">Votre compte ne permet pas de réserver.</p>
+          } @else if (!canRequestBooking(event)) {
+            <p>Événement indisponible.</p>
+          } @else {
+            <form #reservation="ngForm" (ngSubmit)="submit()" class="tf-stack" style="gap: 0.9rem;">
+              <div>
+                <span class="tf-kicker">CONFIGURATION</span>
+                <h3>Votre commande</h3>
+              </div>
+
+              @if (event.tiers.length) {
+                <label for="booking-tier">Tarif
+                  <select
+                    id="booking-tier"
+                    name="tier"
+                    required
+                    [ngModel]="choice?.id"
+                    (ngModelChange)="selection.set($event)"
+                    [disabled]="busy()"
+                  >
+                    @for (item of event.tiers; track item.id) {
+                      <option [value]="item.id" [disabled]="!open(item)">
+                        {{ item.name }} · {{ price(item.price) }} ·
+                        {{ availability(item.availability).label }}
+                      </option>
+                    }
+                  </select>
+                </label>
+              } @else {
+                <div class="tf-kv-tile">
+                  <span>Tarification</span>
+                  <strong>Tarif unique · {{ price(event.price) }}</strong>
+                </div>
+              }
+
+              @if ((event.tiers.length || tier()) && !choice) {
+                <p role="alert">
+                  Le tarif demandé est indisponible. Choisissez un tarif dans la liste ou revenez à la
+                  fiche de l’événement.
+                </p>
+              }
+
+              @if (choice || !event.tiers.length) {
+                <label for="booking-quantity">Quantité (1 à {{ limit(choice) }})
+                  <input
+                    id="booking-quantity"
+                    type="number"
+                    name="quantity"
+                    min="1"
+                    [max]="limit(choice)"
+                    step="1"
+                    required
+                    [(ngModel)]="quantity"
+                    [disabled]="busy()"
+                    [attr.aria-invalid]="!valid(choice)"
+                    [attr.aria-describedby]="'booking-quantity-error'"
+                  />
+                </label>
+                <app-form-error [id]="'booking-quantity-error'" [message]="quantityError(choice)" />
+
+                @if (valid(choice)) {
+                  <div class="tf-kv-tile" style="background: #f2edff; border-color: #dfd5fb;">
+                    <span>Estimation ({{ quantity }} billet(s))</span>
+                    <strong style="font-size: 1.15rem; color: #4821bb;">
+                      {{ price((choice?.price ?? event.price) * quantity) }}
+                    </strong>
+                    <small style="display: block; margin-top: 0.15rem;">
+                      Montant définitif confirmé à l’étape suivante.
+                    </small>
+                  </div>
+                }
+
+                <button
+                  class="btn btn--primary"
+                  [disabled]="busy() || reservation.invalid || !valid(choice)"
+                >
+                  {{ busy() ? 'Réservation en cours…' : 'Confirmer ma demande →' }}
+                </button>
+              }
+
+              @if (error()) {
+                <app-status-message
+                  mode="error"
+                  [title]="uiMessage('booking.error')"
+                  [message]="error()"
+                />
+                <a class="tf-pill-link" routerLink="/customer/history">Vérifier mes réservations</a>
+              }
+            </form>
           }
-          @if (error()) {
-            <app-status-message
-              mode="error"
-              [title]="uiMessage('booking.error')"
-              [message]="error()"
-            />
-            <a routerLink="/customer/history">Vérifier mes réservations</a>
-          }
-        </form>
-      }
-    }`,
+        </div>
+      </div>
+    }
+  `,
+  styles: `
+    .tier-pick-card {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      text-align: left;
+      padding: 0.7rem 0.85rem;
+      border-radius: 0.85rem;
+      border: 1px solid #e4def0;
+      background: #faf9fd;
+      font: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .tier-pick-card:hover:not(:disabled) {
+      border-color: #8756f5;
+      background: #f3efff;
+    }
+    .tier-pick-card.is-selected {
+      border: 2px solid #6034dc;
+      background: #f1ecff;
+    }
+    .tier-pick-card:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  `,
 })
 export class BookingComponent {
   readonly uiMessage = uiMessage;

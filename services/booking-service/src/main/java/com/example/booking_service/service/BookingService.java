@@ -3,6 +3,7 @@ package com.example.booking_service.service;
 import com.example.booking_service.client.EventCatalogueFeignClient;
 import com.example.booking_service.client.EventInventoryFeignClient;
 import com.example.booking_service.client.ServiceTokenProvider;
+import com.example.booking_service.client.TicketInternalFeignClient;
 import com.example.booking_service.client.dto.InventoryCommitRequest;
 import com.example.booking_service.client.dto.InventoryHoldRequest;
 import com.example.booking_service.client.dto.InventoryHoldView;
@@ -12,12 +13,15 @@ import com.example.booking_service.entities.*;
 import com.example.booking_service.events.BookingEventPublisher;
 import com.example.booking_service.exceptions.*;
 import com.example.booking_service.repos.*;
+import feign.FeignException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -59,6 +63,8 @@ public class BookingService {
     private final TransactionOperations tx;
     private final BookingEventPublisher eventPublisher;
     private final ProcessedPaymentEventRepo processedPaymentEvents;
+    @Autowired(required = false)
+    private TicketInternalFeignClient ticketClient;
     @Value("${ticketflow.booking.distributed-inventory:true}")
     private boolean distributedInventoryEnabled;
 
@@ -290,6 +296,19 @@ public class BookingService {
     }
 
     public BookingResponse cancel(UUID id, Long ownerId) {
+        return cancel(id, ownerId, null);
+    }
+
+    /** The saved holds decide which inventory is released; the flag is kept for existing callers. */
+    public BookingResponse cancel(UUID id, Long ownerId, boolean distributedInventory) {
+        return cancel(id, ownerId, null);
+    }
+
+    public BookingResponse cancel(UUID id, Long ownerId, List<UUID> ticketIds) {
+        BookingStatus initialStatus = tx.execute(status -> find(id, ownerId).getStatus());
+        if (initialStatus == BookingStatus.CONFIRMED) {
+            return cancelConfirmedBooking(id, ownerId, ticketIds);
+        }
         boolean[] releaseHolds = new boolean[1];
         BookingResponse response = retryingConflicts(() -> {
             releaseHolds[0] = false;
@@ -308,9 +327,87 @@ public class BookingService {
         return response;
     }
 
-    /** The saved holds decide which inventory is released; the flag is kept for existing callers. */
-    public BookingResponse cancel(UUID id, Long ownerId, boolean distributedInventory) {
-        return cancel(id, ownerId);
+    private BookingResponse cancelConfirmedBooking(UUID id, Long ownerId, List<UUID> ticketIds) {
+        if (ticketIds == null || ticketIds.isEmpty()) {
+            throw new BusinessRuleException("Veuillez préciser les billets à annuler pour une réservation confirmée.");
+        }
+        if (ticketClient == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Ticket service is unavailable");
+        }
+        String authorization = serviceTokens.authorizationHeader();
+        TicketInternalFeignClient.CancelTicketsResult ticketResult;
+        try {
+            ticketResult = ticketClient.cancelTickets(id, authorization,
+                    new TicketInternalFeignClient.CancelTicketsRequest(ticketIds));
+        } catch (FeignException.BadRequest | FeignException.NotFound ex) {
+            throw new BusinessRuleException("Billets invalides ou introuvables pour cette réservation.");
+        } catch (FeignException.Conflict ex) {
+            throw new BusinessRuleException("Un billet déjà utilisé ou scanné ne peut pas être annulé.");
+        } catch (FeignException.Unauthorized ex) {
+            serviceTokens.invalidate(authorization);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Ticket service authorization failed", ex);
+        }
+        if (ticketResult == null || ticketResult.cancelledTickets() == null
+                || ticketResult.cancelledTickets().isEmpty()) {
+            return tx.execute(status -> BookingResponse.from(find(id, ownerId)));
+        }
+
+        boolean[] releaseHolds = new boolean[1];
+        BookingResponse response = retryingConflicts(() -> {
+            releaseHolds[0] = false;
+            Booking booking = find(id, ownerId);
+            if (booking.getStatus() == BookingStatus.CANCELLED) {
+                return BookingResponse.from(booking);
+            }
+            BigDecimal refundAmount = computeRefundAmount(booking, ticketResult.cancelledTickets());
+            int cancelledCount = ticketResult.cancelledTickets().size();
+            if (ticketResult.remainingValidCount() <= 0) {
+                booking.cancelConfirmed();
+                releaseHolds[0] = giveSeatsBack(booking);
+                Booking saved = bookings.saveAndFlush(booking);
+                if (eventPublisher != null) {
+                    eventPublisher.publishBookingCancelled(saved, refundAmount, true, null);
+                }
+                return BookingResponse.from(saved);
+            } else {
+                if (!hasEventHolds(booking) && booking.hasLocalSeats()) {
+                    SeatInventory localSeats = seats.findById(booking.getEventId()).orElse(null);
+                    if (localSeats != null) {
+                        localSeats.release(cancelledCount);
+                        seats.saveAndFlush(localSeats);
+                    }
+                }
+                if (eventPublisher != null) {
+                    eventPublisher.publishBookingTicketsCancelled(
+                            booking, cancelledCount, ticketResult.remainingValidCount(), refundAmount, null);
+                }
+                return BookingResponse.from(booking);
+            }
+        });
+        if (releaseHolds[0]) compensation.releaseNow(id);
+        return response;
+    }
+
+    private static BigDecimal computeRefundAmount(
+            Booking booking, List<TicketInternalFeignClient.CancelledTicket> cancelledTickets) {
+        Map<UUID, BigDecimal> linePrices = new HashMap<>();
+        if (booking.getLines() != null) {
+            for (BookingLine line : booking.getLines()) {
+                if (line.getId() != null && line.getUnitPrice() != null) {
+                    linePrices.put(line.getId(), line.getUnitPrice());
+                }
+            }
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (TicketInternalFeignClient.CancelledTicket item : cancelledTickets) {
+            BigDecimal unit = item.bookingLineId() != null
+                    ? linePrices.getOrDefault(item.bookingLineId(), booking.getUnitPrice())
+                    : booking.getUnitPrice();
+            if (unit != null) {
+                total = total.add(unit);
+            }
+        }
+        return total;
     }
 
     /** Returns true when Event holds must be released after the transaction. */

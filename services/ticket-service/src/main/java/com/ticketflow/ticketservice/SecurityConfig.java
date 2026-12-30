@@ -23,7 +23,18 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**",
                             "/actuator/circuitbreakers", "/actuator/circuitbreakers/**").hasRole("ADMIN")
                     .requestMatchers(HttpMethod.GET, "/internal/v1/bookings/*/ticket-usage").access(
-                            AuthorizationManagers.allOf(AuthorityAuthorizationManager.hasAuthority("SCOPE_ticket:internal"),
+                            AuthorizationManagers.allOf(
+                                    AuthorizationManagers.anyOf(
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_ticket:internal"),
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_event:inventory")),
+                                    (authentication, context) -> new org.springframework.security.authorization.AuthorizationDecision(
+                                            authentication.get().getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt
+                                            && "booking-service".equals(jwt.getClaimAsString("azp")))))
+                    .requestMatchers(HttpMethod.POST, "/internal/v1/bookings/*/tickets/cancel").access(
+                            AuthorizationManagers.allOf(
+                                    AuthorizationManagers.anyOf(
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_ticket:internal"),
+                                            AuthorityAuthorizationManager.hasAuthority("SCOPE_event:inventory")),
                                     (authentication, context) -> new org.springframework.security.authorization.AuthorizationDecision(
                                             authentication.get().getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt
                                             && "booking-service".equals(jwt.getClaimAsString("azp")))))

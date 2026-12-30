@@ -98,9 +98,21 @@ export class EventAdminApiService {
       .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 
+  createVenue(request: { name: string; city: string; address?: string }): Observable<VenueView> {
+    return this.http
+      .post<VenueView>(`${this.baseUrl}/venues`, request)
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
+  }
+
   listCategories(): Observable<readonly CategoryView[]> {
     return this.http
       .get<readonly CategoryView[]>(`${this.baseUrl}/categories`)
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
+  }
+
+  createCategory(request: { name: string }): Observable<CategoryView> {
+    return this.http
+      .post<CategoryView>(`${this.baseUrl}/categories`, request)
       .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
   }
 }

@@ -129,6 +129,12 @@ public class Booking {
         status = BookingStatus.CANCELLED;
     }
 
+    public void cancelConfirmed() {
+        if (status != BookingStatus.PENDING && status != BookingStatus.CONFIRMED)
+            throw new IllegalStateException("Cannot cancel a " + status + " booking");
+        status = BookingStatus.CANCELLED;
+    }
+
     public void expire() {
         if (status != BookingStatus.PENDING)
             throw new IllegalStateException("Only a PENDING booking can be expired");

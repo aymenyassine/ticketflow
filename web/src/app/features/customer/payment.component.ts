@@ -7,6 +7,7 @@ import {
   BookingApiService,
   BookingResponse,
   BookingHoldResponse,
+  BookingStatus,
 } from '../../core/api/booking-api.service';
 import {
   PaymentApiService,
@@ -41,59 +42,147 @@ function waiting(s: Snapshot) {
   );
 }
 
+const BOOKING_BADGES: Record<BookingStatus, string> = {
+  CONFIRMED: 'tf-badge tf-badge--lime',
+  PENDING: 'tf-badge tf-badge--warning',
+  CANCELLED: 'tf-badge tf-badge--danger',
+  EXPIRED: 'tf-badge tf-badge--muted',
+};
+
+const OUTCOME_BADGES: Record<PaymentAttemptResponse['status'], string> = {
+  SUCCEEDED: 'tf-badge tf-badge--success',
+  PENDING: 'tf-badge tf-badge--warning',
+  FAILED: 'tf-badge tf-badge--danger',
+};
+
 @Component({
   imports: [FormsModule, RouterLink, CustomerStateComponent, StatusMessageComponent],
-  template: `<div class="row">
-      <h2>Paiement</h2>
-      <button
-        class="btn btn--secondary"
-        [disabled]="busy() || state.isLoading()"
-        (click)="refresh()"
-      >
-        Actualiser
-      </button>
+  template: `
+    <div class="tf-section-head">
+      <div>
+        <span class="tf-kicker">COMMANDE & RÈGLEMENT</span>
+        <h2>Paiement</h2>
+        <p class="tf-subtitle">Vérifiez le récapitulatif de vos places et l’état du paiement.</p>
+      </div>
+      <div class="row">
+        <a class="btn btn--secondary btn--sm" routerLink="/customer/history">← Mes réservations</a>
+        <button
+          class="btn btn--secondary btn--sm"
+          [disabled]="busy() || state.isLoading()"
+          (click)="refresh()"
+        >
+          Actualiser
+        </button>
+      </div>
     </div>
+
     <app-customer-state [source]="state" />
+
     @if (state.hasValue()) {
-      @let s = state.value(); @let b = s.booking;
-      <article>
-        <h3>{{ b.eventTitle }}</h3>
-        <small>Réf. {{ b.id }}</small>
-        @for (line of b.lines; track line.id) {
-          <p>{{ line.tierLabel }} · {{ line.quantity }} × {{ price(line.unitPrice) }}</p>
-        }
-        <div class="row">
-          <p>{{ b.quantity }} billet(s)</p>
-          <strong>Total {{ price(b.totalPrice) }}</strong>
-        </div>
-        <p role="status">Réservation · {{ labels[b.status] }}</p>
-        @if (result(s); as p) {
-          <p role="status">{{ outcomes[p.status] }} · {{ p.amount }} {{ p.currency }}</p>
-        }
-        @if (b.status === 'CONFIRMED') {
-          <p>Réservation confirmée. L’émission des billets peut prendre quelques instants.</p>
-          <a routerLink="/customer/tickets">Voir mes billets</a>
-        } @else if (waiting(s)) {
-          <p role="status">Mise à jour de la réservation en attente. Actualisez si nécessaire.</p>
-        } @else if (b.status === 'PENDING' && !payable(s)) {
-          <p>Paiement indisponible. Vérifiez l’état de la réservation.</p>
-        }
-      </article>
-      @if (payable(s)) {
-        <form (ngSubmit)="pay()">
-          @if (s.hold.expiresAt) {
-            <p>Places retenues jusqu’au {{ date(s.hold.expiresAt) }}</p>
+      @let s = state.value();
+      @let b = s.booking;
+      <div class="tf-checkout-grid">
+        <article class="tf-card">
+          <div class="tf-card__cover">
+            <div class="tf-card__top">
+              <span class="tf-kicker" style="color: #c6f46c; margin: 0;">ÉVÉNEMENT RÉSERVÉ</span>
+              <span [class]="bookingBadge[b.status]">Réservation · {{ labels[b.status] }}</span>
+            </div>
+            <h3>{{ b.eventTitle }}</h3>
+            <p class="tf-mono">Réf. {{ b.id }}</p>
+          </div>
+
+          <div class="tf-card__body">
+            @if (b.lines.length > 0) {
+              <div class="tf-stack" style="gap: 0.5rem;">
+                @for (line of b.lines; track line.id) {
+                  <div class="tf-kv-tile" style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                      <span>Catégorie</span>
+                      <strong>{{ line.tierLabel || 'Standard' }}</strong>
+                    </div>
+                    <strong style="color: #4821bb;">{{ line.quantity }} × {{ price(line.unitPrice) }}</strong>
+                  </div>
+                }
+              </div>
+            }
+
+            <div class="tf-kv-grid">
+              <div class="tf-kv-tile">
+                <span>Nombre de places</span>
+                <strong>{{ b.quantity }} billet(s)</strong>
+              </div>
+              <div class="tf-kv-tile">
+                <span>Montant total</span>
+                <strong style="color: #4821bb; font-size: 1.05rem;">Total {{ price(b.totalPrice) }}</strong>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div class="tf-stack">
+          <article class="tf-card tf-card--accent-violet">
+            <div class="tf-card__body">
+              <div class="tf-card__top">
+                <div>
+                  <span class="tf-kicker">STATUT DU RÈGLEMENT</span>
+                  <h3>Suivi du paiement</h3>
+                </div>
+                @if (result(s); as p) {
+                  <span [class]="outcomeBadge[p.status]" role="status">{{ outcomes[p.status] }}</span>
+                }
+              </div>
+
+              @if (result(s); as p) {
+                <div class="tf-kv-grid">
+                  <div class="tf-kv-tile">
+                    <span>Résultat</span>
+                    <strong>{{ outcomes[p.status] }}</strong>
+                  </div>
+                  <div class="tf-kv-tile">
+                    <span>Transaction</span>
+                    <strong class="tf-mono">#{{ p.id.slice(0, 8) }}</strong>
+                  </div>
+                </div>
+              }
+
+              @if (b.status === 'CONFIRMED') {
+                <p role="status" style="color: #166534; font-weight: 650;">
+                  Réservation confirmée. L’émission des billets peut prendre quelques instants.
+                </p>
+                <div class="tf-card__actions">
+                  <a class="btn btn--primary btn--sm" routerLink="/customer/tickets">Voir mes billets →</a>
+                  <a class="btn btn--secondary btn--sm" [routerLink]="['/bookings', b.id]">Suivi réservation</a>
+                </div>
+              } @else if (waiting(s)) {
+                <p role="status">Mise à jour de la réservation en attente. Actualisez si nécessaire.</p>
+              } @else if (b.status === 'PENDING' && !payable(s)) {
+                <p>Paiement indisponible. Vérifiez l’état de la réservation.</p>
+              }
+            </div>
+
+            @if (payable(s)) {
+              <form (ngSubmit)="pay()" style="display: grid; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed #e5e0f0;">
+                @if (s.hold.expiresAt) {
+                  <div class="tf-kv-tile">
+                    <span>Échéance du blocage</span>
+                    <strong>Places retenues jusqu’au {{ date(s.hold.expiresAt) }}</strong>
+                  </div>
+                }
+                <button class="btn btn--primary" [disabled]="busy()">
+                  {{ busy() ? 'Traitement…' : 'Confirmer le paiement' }}
+                </button>
+              </form>
+            }
+          </article>
+
+          @if (error()) {
+            <app-status-message mode="error" [title]="uiMessage('payment.error')" [message]="error()" />
           }
-          <button class="btn btn--primary" [disabled]="busy()">
-            {{ busy() ? 'Traitement…' : 'Confirmer le paiement' }}
-          </button>
-        </form>
-      }
+        </div>
+      </div>
     }
-    @if (error()) {
-      <app-status-message mode="error" [title]="uiMessage('payment.error')" [message]="error()" />
-    }
-    <a routerLink="/customer/history">Retour à mes réservations</a>`,
+  `,
 })
 export class PaymentComponent {
   readonly uiMessage = uiMessage;
@@ -109,6 +198,8 @@ export class PaymentComponent {
   price = formatPriceEur;
   date = formatEventDate;
   labels = bookingLabels;
+  bookingBadge = BOOKING_BADGES;
+  outcomeBadge = OUTCOME_BADGES;
   outcomes = {
     PENDING: 'Paiement en attente',
     FAILED: 'Paiement refusé',

@@ -1,11 +1,10 @@
 import { type Routes } from '@angular/router';
 
+import { adminGuard } from './core/auth/admin.guard';
 import { authGuard } from './core/auth/auth.guard';
 import { customerAreaGuard } from './core/auth/customer-area.guard';
 import { organizerGuard } from './core/auth/organizer.guard';
-import { EventAdminPageComponent } from './features/admin/event-admin-page.component';
-import { EventEditorComponent } from './features/admin/event-editor.component';
-import { ReportsPageComponent } from './features/admin/reports-page.component';
+import { staffGuard } from './core/auth/staff.guard';
 import { CatalogPageComponent } from './features/catalog/catalog-page.component';
 import { EventDetailComponent } from './features/catalog/event-detail.component';
 import { BookingStateComponent } from './shared/booking-state/booking-state.component';
@@ -49,26 +48,51 @@ export const routes: Routes = [
   {
     path: 'admin/events',
     canActivate: [organizerGuard],
-    component: EventAdminPageComponent,
+    loadComponent: () =>
+      import('./features/admin/event-admin-page.component').then((m) => m.EventAdminPageComponent),
     title: 'TicketFlow — Console Organisateur',
   },
   {
     path: 'admin/events/new',
     canActivate: [organizerGuard],
-    component: EventEditorComponent,
+    loadComponent: () =>
+      import('./features/admin/event-editor.component').then((m) => m.EventEditorComponent),
     title: 'TicketFlow — Nouvel événement',
   },
   {
     path: 'admin/events/:id/edit',
     canActivate: [organizerGuard],
-    component: EventEditorComponent,
+    loadComponent: () =>
+      import('./features/admin/event-editor.component').then((m) => m.EventEditorComponent),
     title: 'TicketFlow — Modifier événement',
   },
   {
     path: 'admin/reports',
     canActivate: [organizerGuard],
-    component: ReportsPageComponent,
+    loadComponent: () =>
+      import('./features/admin/reports-page.component').then((m) => m.ReportsPageComponent),
     title: 'TicketFlow — Rapports',
+  },
+  {
+    path: 'admin/users',
+    canActivate: [adminGuard],
+    loadComponent: () =>
+      import('./features/admin/admin-users-page.component').then((m) => m.AdminUsersPageComponent),
+    title: 'TicketFlow — Comptes & Rôles',
+  },
+  {
+    path: 'admin/ops',
+    canActivate: [adminGuard],
+    loadComponent: () =>
+      import('./features/admin/admin-ops-page.component').then((m) => m.AdminOpsPageComponent),
+    title: 'TicketFlow — Supervision & Audit',
+  },
+  {
+    path: 'staff/scan',
+    canActivate: [staffGuard],
+    loadComponent: () =>
+      import('./features/staff/staff-scan-page.component').then((m) => m.StaffScanPageComponent),
+    title: 'TicketFlow — Contrôle Billets Staff',
   },
   {
     path: '**',

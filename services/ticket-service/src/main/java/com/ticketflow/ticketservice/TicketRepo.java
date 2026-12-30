@@ -53,6 +53,29 @@ public class TicketRepo {
         db.update("UPDATE ticket SET status='CANCELLED' WHERE booking_id=? AND status='VALID'", id.toString());
     }
 
+    List<Ticket> byBooking(UUID bookingId) {
+        return db.query("SELECT * FROM ticket WHERE booking_id=? ORDER BY seat_no", this::map, bookingId.toString());
+    }
+
+    int cancelSpecific(UUID bookingId, List<UUID> ticketIds) {
+        if (ticketIds.isEmpty()) return 0;
+        String placeholders = String.join(",", Collections.nCopies(ticketIds.size(), "?"));
+        List<Object> params = new ArrayList<>();
+        params.add(bookingId.toString());
+        for (UUID id : ticketIds) {
+            params.add(id.toString());
+        }
+        return db.update(
+                "UPDATE ticket SET status='CANCELLED' WHERE booking_id=? AND status='VALID' AND id IN (" + placeholders + ")",
+                params.toArray());
+    }
+
+    int countValid(UUID bookingId) {
+        Integer count = db.queryForObject("SELECT count(*) FROM ticket WHERE booking_id=? AND status='VALID'",
+                Integer.class, bookingId.toString());
+        return count == null ? 0 : count;
+    }
+
     int used(UUID id) {
         return db.queryForObject("SELECT count(*) FROM ticket WHERE booking_id=? AND status='USED'",
                 Integer.class, id.toString());

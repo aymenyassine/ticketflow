@@ -9,10 +9,36 @@ export interface TelegramLinkResponse {
   expiresAt: string;
 }
 
+export interface AssistantChatRequest {
+  readonly message: string;
+  readonly sessionId?: string | null;
+}
+
+export interface AssistantChatResponse {
+  readonly sessionId: string;
+  readonly reply: string;
+  readonly toolUsed: boolean;
+  readonly toolName: string | null;
+  readonly generatedAt: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AssistantApiService {
   private readonly http = inject(HttpClient);
-  private readonly telegramLinkUrl = '/ai-assistant-service/api/v1/assistant/telegram/link';
+  private readonly baseUrl = '/ai-assistant-service/api/v1/assistant';
+  private readonly telegramLinkUrl = `${this.baseUrl}/telegram/link`;
+
+  chat(request: AssistantChatRequest): Observable<AssistantChatResponse> {
+    return this.http
+      .post<AssistantChatResponse>(`${this.baseUrl}/chat`, request)
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
+  }
+
+  resetSession(sessionId: string): Observable<void> {
+    return this.http
+      .delete<void>(`${this.baseUrl}/sessions/${encodeURIComponent(sessionId.trim())}`)
+      .pipe(catchError((error: unknown) => throwError(() => normalizeApiError(error))));
+  }
 
   generateTelegramLink(): Observable<TelegramLinkResponse> {
     return this.http

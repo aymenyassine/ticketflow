@@ -229,72 +229,71 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
               <h2 id="all-events-title">Tous les événements</h2>
             </div>
           </div>
-          <div class="table-wrapper">
-            <table class="events-table">
-              <thead>
-                <tr>
-                  <th>Titre</th>
-                  <th>Statut</th>
-                  <th>Date</th>
-                  <th>Lieu</th>
-                  <th>Prix</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (event of events(); track event.id) {
-                  @let statusInfo = statusDisplay(event.status);
-                  @let isBusy = pendingEventId() === event.id;
-                  <tr>
-                    <td class="cell-title">{{ event.title }}</td>
-                    <td>
-                      <span [class]="statusInfo.badgeClass">{{ statusInfo.label }}</span>
-                    </td>
-                    <td>{{ formatDate(event.startsAt) }}</td>
-                    <td>{{ event.city || event.venue }}</td>
-                    <td>{{ formatPrice(event.price) }}</td>
-                    <td class="cell-actions">
-                      <a
-                        [routerLink]="['/admin/events', event.id, 'edit']"
-                        class="btn btn--secondary btn--sm"
-                        >{{
-                          event.status === 'DRAFT'
-                            ? uiMessage(messages.organizerActionEdit)
-                            : 'Consulter'
-                        }}</a
-                      >
-                      @if (event.status === 'DRAFT') {
-                        <button
-                          type="button"
-                          class="btn btn--primary btn--sm"
-                          [disabled]="isBusy || publicationIssues(event).length > 0"
-                          (click)="onPublish(event)"
-                        >
-                          {{ uiMessage(messages.organizerActionPublish) }}
-                        </button>
-                      }
-                      @if (event.status === 'PUBLISHED') {
-                        <button
-                          type="button"
-                          class="btn btn--secondary btn--sm"
-                          [disabled]="isBusy"
-                          (click)="onClose(event)"
-                        >
-                          {{ uiMessage(messages.organizerActionClose) }}
-                        </button>
-                      }
-                      @if (event.status === 'DRAFT' && publicationIssues(event).length) {
-                        <ul aria-label="Conditions de publication">
-                          @for (issue of publicationIssues(event); track issue) {
-                            <li>{{ issue }}</li>
-                          }
-                        </ul>
-                      }
-                    </td>
-                  </tr>
+          <div class="admin-events-cards">
+            @for (event of events(); track event.id) {
+              @let statusInfo = statusDisplay(event.status);
+              @let isBusy = pendingEventId() === event.id;
+              <article class="admin-event-card">
+                <div class="admin-event-card__head">
+                  <div>
+                    <span class="admin-event-card__date">{{ formatDate(event.startsAt) }}</span>
+                    <h3 class="admin-event-card__title">{{ event.title }}</h3>
+                  </div>
+                  <span [class]="statusInfo.badgeClass">{{ statusInfo.label }}</span>
+                </div>
+
+                <div class="admin-event-card__facts">
+                  <div class="admin-event-card__fact">
+                    <span>Lieu</span>
+                    <strong>{{ event.city || event.venue || 'À confirmer' }}</strong>
+                  </div>
+                  <div class="admin-event-card__fact">
+                    <span>Prix de base</span>
+                    <strong>{{ formatPrice(event.price) }}</strong>
+                  </div>
+                </div>
+
+                @if (event.status === 'DRAFT' && publicationIssues(event).length) {
+                  <ul class="admin-event-card__issues" aria-label="Conditions de publication">
+                    @for (issue of publicationIssues(event); track issue) {
+                      <li>{{ issue }}</li>
+                    }
+                  </ul>
                 }
-              </tbody>
-            </table>
+
+                <div class="admin-event-card__actions">
+                  <a
+                    [routerLink]="['/admin/events', event.id, 'edit']"
+                    class="btn btn--secondary btn--sm"
+                    >{{
+                      event.status === 'DRAFT'
+                        ? uiMessage(messages.organizerActionEdit)
+                        : 'Consulter'
+                    }}</a
+                  >
+                  @if (event.status === 'DRAFT') {
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--sm"
+                      [disabled]="isBusy || publicationIssues(event).length > 0"
+                      (click)="onPublish(event)"
+                    >
+                      {{ uiMessage(messages.organizerActionPublish) }}
+                    </button>
+                  }
+                  @if (event.status === 'PUBLISHED') {
+                    <button
+                      type="button"
+                      class="btn btn--secondary btn--sm"
+                      [disabled]="isBusy"
+                      (click)="onClose(event)"
+                    >
+                      {{ uiMessage(messages.organizerActionClose) }}
+                    </button>
+                  }
+                </div>
+              </article>
+            }
           </div>
         </section>
       }
@@ -799,6 +798,97 @@ function toSafeApiError(err: unknown, fallbackDetail: string): ApiError {
       .tiers-list__row {
         min-width: 30rem;
       }
+    }
+
+    .admin-events-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+      gap: 1.1rem;
+    }
+
+    .admin-event-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.9rem;
+      padding: 1.2rem;
+      background: #ffffff;
+      border: 1px solid var(--border-color, #e1dfe8);
+      border-top: 4px solid var(--brand-primary, #6034dc);
+      border-radius: 1.15rem;
+      box-shadow: var(--shadow-soft, 0 8px 24px rgba(32, 22, 60, 0.06));
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .admin-event-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px rgba(32, 22, 60, 0.11);
+    }
+
+    .admin-event-card__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.65rem;
+    }
+
+    .admin-event-card__date {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--brand-primary, #6034dc);
+    }
+
+    .admin-event-card__title {
+      margin: 0.2rem 0 0;
+      font-size: 1.1rem;
+      color: var(--text-primary, #191625);
+    }
+
+    .admin-event-card__facts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+
+    .admin-event-card__fact {
+      padding: 0.55rem 0.7rem;
+      border-radius: 0.75rem;
+      background: #f6f4fb;
+      border: 1px solid #eae5f5;
+    }
+
+    .admin-event-card__fact span {
+      display: block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #6b6380;
+    }
+
+    .admin-event-card__fact strong {
+      display: block;
+      margin-top: 0.15rem;
+      font-size: 0.88rem;
+    }
+
+    .admin-event-card__issues {
+      margin: 0;
+      padding: 0.6rem 0.8rem 0.6rem 1.7rem;
+      border-radius: 0.75rem;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 0.8rem;
+    }
+
+    .admin-event-card__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding-top: 0.65rem;
+      border-top: 1px dashed #e5e0f0;
     }
   `,
 })

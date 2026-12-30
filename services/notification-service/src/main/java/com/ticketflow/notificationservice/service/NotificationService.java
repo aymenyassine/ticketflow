@@ -99,7 +99,7 @@ public class NotificationService {
         }
 
         NotificationPurpose purpose = resolvePurpose(event.eventType());
-        String subject = buildSubject(event.eventType());
+        String subject = buildSubject(event);
         String body = buildBody(event);
 
         RuntimeException retryableFailure = null;
@@ -252,14 +252,23 @@ public class NotificationService {
         };
     }
 
-    private static String buildSubject(String eventType) {
+    private static String buildSubject(DomainEvent<JsonNode> event) {
+        String eventType = event.eventType();
+        if ("BookingCancelled".equals(eventType)) {
+            BigDecimal refundAmount = readDecimal(event.payload(), "refundAmount");
+            boolean postPayment = event.payload() != null && event.payload().path("postPayment").asBoolean(false);
+            if (postPayment || (refundAmount != null && refundAmount.signum() > 0)) {
+                return "Annulation confirmée — Remboursement validé";
+            }
+            return "Booking cancelled";
+        }
         return switch (eventType) {
             case "BookingConfirmed" -> "Booking confirmed";
-            case "BookingCancelled" -> "Booking cancelled";
+            case "BookingTicketsCancelled" -> "Annulation de billet(s) — Remboursement validé";
             case "BookingExpired" -> "Booking expired";
             case "PaymentSucceeded" -> "Payment received";
             case "PaymentFailed" -> "Payment failed";
-            case "PaymentRefunded" -> "Payment refunded";
+            case "PaymentRefunded" -> "Remboursement effectué";
             case "TicketIssued" -> "Your ticket is ready";
             case "EventPublished" -> "New event published";
             case "EventClosed" -> "Event closed";
@@ -268,6 +277,42 @@ public class NotificationService {
     }
 
     private static String buildBody(DomainEvent<JsonNode> event) {
+        JsonNode payload = event.payload();
+        String eventType = event.eventType();
+        String eventTitle = readText(payload, "eventTitle");
+        String label = eventTitle != null ? "« " + eventTitle + " »" : "votre événement";
+        Integer qty = readInt(payload, "quantity");
+        String qtyText = qty != null && qty > 0 ? qty + " billet(s)" : "vos billets";
+
+        if ("BookingCancelled".equals(eventType)) {
+            BigDecimal refundAmount = readDecimal(payload, "refundAmount");
+            boolean postPayment = payload != null && payload.path("postPayment").asBoolean(false);
+            String currency = readText(payload, "currency");
+            String curr = (currency != null && !"EUR".equalsIgnoreCase(currency)) ? currency : "MAD";
+            if (postPayment || (refundAmount != null && refundAmount.signum() > 0)) {
+                String amountText = refundAmount != null ? refundAmount.stripTrailingZeros().toPlainString() + " " + curr : "le montant payé";
+                return "Votre réservation pour " + label + " (" + qtyText + ") a bien été annulée. "
+                        + "Un remboursement automatique de " + amountText + " a été enregistré (aucun débit réel sur cette plateforme de démonstration).";
+            }
+            return "Votre réservation pour " + label + " a été annulée avant paiement.";
+        }
+        if ("BookingTicketsCancelled".equals(eventType)) {
+            BigDecimal refundAmount = readDecimal(payload, "refundAmount");
+            Integer remaining = readInt(payload, "remainingQuantity");
+            String currency = readText(payload, "currency");
+            String curr = (currency != null && !"EUR".equalsIgnoreCase(currency)) ? currency : "MAD";
+            String amountText = refundAmount != null ? refundAmount.stripTrailingZeros().toPlainString() + " " + curr : "le montant correspondant";
+            String remainingText = remaining != null ? " (" + remaining + " billet(s) reste(nt) valide(s))" : "";
+            return "L'annulation de " + qtyText + " pour " + label + " est confirmée" + remainingText + ". "
+                    + "Un remboursement automatique de " + amountText + " a été enregistré (aucun débit réel sur cette plateforme de démonstration).";
+        }
+        if ("PaymentRefunded".equals(eventType)) {
+            BigDecimal amount = readDecimal(payload, "amount");
+            String currency = readText(payload, "currency");
+            String curr = (currency != null && !"EUR".equalsIgnoreCase(currency)) ? currency : "MAD";
+            String amountText = amount != null ? amount.stripTrailingZeros().toPlainString() + " " + curr : "";
+            return "Votre remboursement de " + amountText + " a bien été validé pour votre commande TicketFlow.";
+        }
         return "Event " + event.eventType() + " (ref " + event.aggregateId() + ")";
     }
 
